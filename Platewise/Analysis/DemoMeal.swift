@@ -1,0 +1,140 @@
+import UIKit
+
+/// A drawn sample plate and a canned answer, so the flow can be tried without
+/// a camera, an API key or the network. Nothing here is sent anywhere.
+struct DemoMealAnalyzer: MealAnalyzer {
+    func analyze(image: UIImage, geometry: PortionGeometry?, note: String?) async throws -> MealAnalysis {
+        try await Task.sleep(nanoseconds: 900_000_000)
+        return DemoMeal.analysis
+    }
+}
+
+enum DemoMeal {
+    static var draft: MealDraft {
+        MealDraft(image: image, geometry: geometry, source: .demo)
+    }
+
+    static let analysis = MealAnalysis(
+        dishName: "Salmon, rice and broccoli",
+        summary: "Grilled salmon fillet with steamed white rice, broccoli and a lemon wedge.",
+        confidence: .medium,
+        portionNotes: "Sized from the LiDAR span: the plate is about 26 cm across and the rice mound peaks near 4.5 cm. The amount of oil on the salmon is the biggest unknown.",
+        items: [
+            Ingredient(name: "Grilled salmon fillet", grams: 140, per100g: Nutrients(kcal: 206, proteinG: 22, carbsG: 0, fatG: 13, fiberG: 0, sugarG: 0, sodiumMg: 61), confidence: .medium, note: "About 12 × 6 cm and 2.5 cm thick"),
+            Ingredient(name: "Steamed white rice", grams: 180, per100g: Nutrients(kcal: 130, proteinG: 2.7, carbsG: 28, fatG: 0.3, fiberG: 0.4, sugarG: 0.1, sodiumMg: 1), confidence: .high, note: "Roughly one cup"),
+            Ingredient(name: "Steamed broccoli", grams: 85, per100g: Nutrients(kcal: 35, proteinG: 2.4, carbsG: 7.2, fatG: 0.4, fiberG: 3.3, sugarG: 1.4, sodiumMg: 41), confidence: .high),
+            Ingredient(name: "Olive oil (cooking)", grams: 7, per100g: Nutrients(kcal: 884, proteinG: 0, carbsG: 0, fatG: 100, fiberG: 0, sugarG: 0, sodiumMg: 2), visibility: .inferred, confidence: .low, note: "Sheen on the salmon suggests it was oiled"),
+            Ingredient(name: "Lemon wedge", grams: 15, per100g: Nutrients(kcal: 29, proteinG: 1.1, carbsG: 9.3, fatG: 0.3, fiberG: 2.8, sugarG: 2.5, sodiumMg: 2), confidence: .high),
+        ]
+    )
+
+    static let geometry = PortionGeometry(
+        cameraDistanceCm: 38.4,
+        tiltDegrees: 7.5,
+        sceneWidthCm: 34.2,
+        sceneHeightCm: 45.6,
+        raisedAreaCm2: 548,
+        maxHeightCm: 4.6,
+        raisedVolumeMl: 720,
+        heightGridCm: [
+            [0, 0, 0, 0, 0, 0],
+            [0, 0.9, 1.4, 1.4, 0.9, 0],
+            [0.6, 1.5, 3.2, 2.8, 1.6, 0.5],
+            [1.2, 3.1, 4.6, 2.9, 2.4, 1.1],
+            [1.2, 3.6, 4.1, 3.4, 3.0, 1.1],
+            [0.6, 1.6, 2.6, 3.1, 1.9, 0.5],
+            [0, 0.9, 1.4, 1.5, 0.9, 0],
+            [0, 0, 0, 0, 0, 0],
+        ],
+        depthCoverage: 0.98
+    )
+
+    static let image: UIImage = {
+        let size = CGSize(width: 1200, height: 1600)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
+
+            // Table
+            UIColor(red: 0.55, green: 0.39, blue: 0.26, alpha: 1).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+            UIColor(red: 0.48, green: 0.33, blue: 0.21, alpha: 1).setStroke()
+            cg.setLineWidth(3)
+            for x in stride(from: 0, through: 1200, by: 150) {
+                cg.move(to: CGPoint(x: x, y: 0))
+                cg.addLine(to: CGPoint(x: x + 30, y: 1600))
+            }
+            cg.strokePath()
+
+            // Plate with a soft shadow
+            let plate = CGRect(x: 130, y: 330, width: 940, height: 940)
+            cg.setShadow(offset: CGSize(width: 0, height: 22), blur: 50, color: UIColor.black.withAlphaComponent(0.45).cgColor)
+            UIColor(white: 0.97, alpha: 1).setFill()
+            cg.fillEllipse(in: plate)
+            cg.setShadow(offset: .zero, blur: 0, color: nil)
+            UIColor(white: 0.91, alpha: 1).setStroke()
+            cg.setLineWidth(6)
+            cg.strokeEllipse(in: plate.insetBy(dx: 95, dy: 95))
+
+            // Rice
+            UIColor(red: 0.96, green: 0.94, blue: 0.88, alpha: 1).setFill()
+            cg.fillEllipse(in: CGRect(x: 250, y: 600, width: 400, height: 360))
+            UIColor(red: 0.99, green: 0.98, blue: 0.94, alpha: 1).setFill()
+            var seed: UInt64 = 11
+            func random() -> CGFloat {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return CGFloat((seed >> 33) % 10_000) / 10_000
+            }
+            for _ in 0..<260 {
+                let angle = random() * 2 * .pi, radius = random().squareRoot()
+                let x = 450 + cos(angle) * radius * 185, y = 780 + sin(angle) * radius * 165
+                cg.saveGState()
+                cg.translateBy(x: x, y: y)
+                cg.rotate(by: random() * .pi)
+                cg.fillEllipse(in: CGRect(x: -11, y: -4, width: 22, height: 8))
+                cg.restoreGState()
+            }
+
+            // Salmon
+            cg.saveGState()
+            cg.translateBy(x: 760, y: 720)
+            cg.rotate(by: 0.35)
+            let fillet = UIBezierPath(roundedRect: CGRect(x: -110, y: -220, width: 220, height: 440), cornerRadius: 70)
+            UIColor(red: 0.96, green: 0.52, blue: 0.36, alpha: 1).setFill()
+            fillet.fill()
+            UIColor(red: 0.99, green: 0.72, blue: 0.58, alpha: 1).setStroke()
+            cg.setLineWidth(9)
+            for y in stride(from: -170, through: 170, by: 56) {
+                cg.move(to: CGPoint(x: -90, y: CGFloat(y) + 22))
+                cg.addQuadCurve(to: CGPoint(x: 90, y: CGFloat(y) + 22), control: CGPoint(x: 0, y: CGFloat(y) - 24))
+            }
+            cg.strokePath()
+            cg.restoreGState()
+
+            // Broccoli
+            for (x, y) in [(430.0, 1050.0), (560.0, 1090.0), (500.0, 1150.0), (650.0, 1040.0)] {
+                UIColor(red: 0.62, green: 0.75, blue: 0.40, alpha: 1).setFill()
+                cg.fill(CGRect(x: x - 12, y: y, width: 24, height: 60))
+                for (dx, dy, r) in [(0.0, -10.0, 46.0), (-34.0, 8.0, 34.0), (34.0, 8.0, 34.0), (-16.0, -34.0, 30.0), (18.0, -32.0, 30.0)] {
+                    UIColor(red: 0.20, green: 0.50, blue: 0.22, alpha: 1).setFill()
+                    cg.fillEllipse(in: CGRect(x: x + dx - r, y: y + dy - r, width: r * 2, height: r * 2))
+                }
+                UIColor(red: 0.30, green: 0.62, blue: 0.30, alpha: 1).setFill()
+                cg.fillEllipse(in: CGRect(x: x - 22, y: y - 34, width: 30, height: 30))
+            }
+
+            // Lemon wedge
+            let lemon = UIBezierPath()
+            lemon.move(to: CGPoint(x: 800, y: 1040))
+            lemon.addArc(withCenter: CGPoint(x: 800, y: 1040), radius: 95, startAngle: 0.15, endAngle: .pi - 0.15, clockwise: true)
+            lemon.close()
+            UIColor(red: 0.98, green: 0.85, blue: 0.25, alpha: 1).setFill()
+            lemon.fill()
+            UIColor(red: 0.99, green: 0.93, blue: 0.60, alpha: 1).setStroke()
+            lemon.lineWidth = 10
+            lemon.stroke()
+        }
+    }()
+}
