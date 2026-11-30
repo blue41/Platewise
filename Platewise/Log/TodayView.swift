@@ -9,6 +9,10 @@ struct TodayView: View {
     @Query(sort: \Meal.date, order: .reverse) private var meals: [Meal]
     @AppStorage("calorieGoal") private var calorieGoal = 2000.0
     @AppStorage("proteinGoal") private var proteinGoal = 110.0
+    @AppStorage(HealthSync.enabledKey) private var healthEnabled = false
+    @AppStorage(HealthSync.addActiveKey) private var addActiveToGoal = true
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var activity = DayActivity()
 
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var draft: MealDraft?
@@ -49,8 +53,17 @@ struct TodayView: View {
                     DaySummary(
                         totals: dayMeals.reduce(.zero) { $0 + $1.totals },
                         calorieGoal: calorieGoal,
+                        activeKcal: healthEnabled && addActiveToGoal ? activity.activeKcal : nil,
                         proteinGoal: proteinGoal
                     )
+                }
+
+                if healthEnabled, !activity.isEmpty {
+                    Section {
+                        ActivityRows(activity: activity)
+                    } header: {
+                        Text("From Apple Health")
+                    }
                 }
 
                 Section {
@@ -75,6 +88,7 @@ struct TodayView: View {
                         }
                         .onDelete { offsets in
                             let doomed = offsets.map { dayMeals[$0] }
+                            doomed.forEach { HealthSync.shared.remove(mealID: $0.id) }
                             doomed.forEach(context.delete)
                             try? context.save()
                         }
@@ -96,6 +110,9 @@ struct TodayView: View {
             .safeAreaInset(edge: .bottom) { addButton }
         }
         .onAppear { hasKey = APIKeyStore.hasKey }
+        .task(id: HealthReload(day: day, enabled: healthEnabled, active: scenePhase == .active, version: HealthSync.shared.accessVersion)) {
+            activity = healthEnabled ? await HealthReader.activity(on: day) : DayActivity()
+        }
         .fullScreenCover(isPresented: $showCamera, onDismiss: {
             // Present the analysis sheet only once the camera has fully gone.
             if let photo = capturedPhoto {
@@ -149,19 +166,75 @@ struct TodayView: View {
     }
 }
 
+/// Everything that should make the Today screen read Health again.
+private struct HealthReload: Equatable {
+    let day: Date
+    let enabled: Bool
+    let active: Bool
+    let version: Int
+}
+
+private struct ActivityRows: View {
+    let activity: DayActivity
+
+    var body: some View {
+        if activity.activeKcal != nil || activity.restingKcal != nil {
+            let active = activity.activeKcal ?? 0, resting = activity.restingKcal ?? 0
+            LabeledContent {
+                Text("\((active + resting).wholeText) kcal")
+            } label: {
+                Label("Burned", systemImage: "flame.fill")
+                if activity.activeKcal != nil, activity.restingKcal != nil {
+                    Text("Active \(active.wholeText) · Resting \(resting.wholeText)")
+                } else {
+                    Text(activity.activeKcal != nil ? "Active only" : "Resting only")
+                }
+            }
+        }
+        if let steps = activity.steps {
+            LabeledContent { Text(steps.wholeText) } label: { Label("Steps", systemImage: "figure.walk") }
+        }
+        ForEach(activity.workouts) { workout in
+            LabeledContent {
+                Text(workout.kcal.map { "\($0.wholeText) kcal" } ?? "")
+            } label: {
+                Label(workout.name, systemImage: "figure.run")
+                Text("\(workout.start.formatted(date: .omitted, time: .shortened)) · \(workout.minutes.wholeText) min")
+            }
+        }
+        if let hours = activity.sleepHours {
+            LabeledContent {
+                Text("\(Int(hours)) h \(Int((hours - hours.rounded(.down)) * 60)) min")
+            } label: {
+                Label("Sleep last night", systemImage: "bed.double.fill")
+            }
+        }
+        if let weight = activity.weight {
+            LabeledContent {
+                Text("\(weight.value.shortText) \(weight.unit)")
+            } label: {
+                Label("Weight", systemImage: "scalemass.fill")
+                if let fat = activity.bodyFatPercent { Text("Body fat \(fat.shortText)%") }
+            }
+        }
+    }
+}
+
 private struct DaySummary: View {
     let totals: Nutrients
     let calorieGoal: Double
+    var activeKcal: Double?
     let proteinGoal: Double
 
     var body: some View {
-        let remaining = calorieGoal - totals.kcal
+        let budget = HealthReader.budget(goal: calorieGoal, activeKcal: activeKcal, addActive: true)
+        let remaining = budget - totals.kcal
         VStack(spacing: 16) {
             HStack(spacing: 20) {
                 ZStack {
                     Circle().stroke(Color(.tertiarySystemFill), lineWidth: 12)
                     Circle()
-                        .trim(from: 0, to: min(1, totals.kcal / max(calorieGoal, 1)))
+                        .trim(from: 0, to: min(1, totals.kcal / max(budget, 1)))
                         .stroke(remaining < 0 ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 12, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     VStack(spacing: 0) {
@@ -174,7 +247,9 @@ private struct DaySummary: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(remaining >= 0 ? "\(remaining.wholeText) kcal left" : "\((-remaining).wholeText) kcal over")
                         .font(.headline)
-                    Text("Goal \(calorieGoal.wholeText) kcal").font(.subheadline).foregroundStyle(.secondary)
+                    Text(budget > calorieGoal ? "Goal \(calorieGoal.wholeText) + \((budget - calorieGoal).wholeText) active" : "Goal \(calorieGoal.wholeText) kcal")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                     ProgressView(value: min(totals.proteinG, proteinGoal), total: max(proteinGoal, 1))
                         .tint(MacroColor.protein)
                     Text("Protein \(totals.proteinG.wholeText) of \(proteinGoal.wholeText) g")

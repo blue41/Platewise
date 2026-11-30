@@ -20,11 +20,11 @@ enum DemoMeal {
         confidence: .medium,
         portionNotes: "Sized from the LiDAR span: the plate is about 26 cm across and the rice mound peaks near 4.5 cm. The amount of oil on the salmon is the biggest unknown.",
         items: [
-            Ingredient(name: "Grilled salmon fillet", grams: 140, per100g: Nutrients(kcal: 206, proteinG: 22, carbsG: 0, fatG: 13, fiberG: 0, sugarG: 0, sodiumMg: 61), confidence: .medium, note: "About 12 × 6 cm and 2.5 cm thick"),
-            Ingredient(name: "Steamed white rice", grams: 180, per100g: Nutrients(kcal: 130, proteinG: 2.7, carbsG: 28, fatG: 0.3, fiberG: 0.4, sugarG: 0.1, sodiumMg: 1), confidence: .high, note: "Roughly one cup"),
-            Ingredient(name: "Steamed broccoli", grams: 85, per100g: Nutrients(kcal: 35, proteinG: 2.4, carbsG: 7.2, fatG: 0.4, fiberG: 3.3, sugarG: 1.4, sodiumMg: 41), confidence: .high),
-            Ingredient(name: "Olive oil (cooking)", grams: 7, per100g: Nutrients(kcal: 884, proteinG: 0, carbsG: 0, fatG: 100, fiberG: 0, sugarG: 0, sodiumMg: 2), visibility: .inferred, confidence: .low, note: "Sheen on the salmon suggests it was oiled"),
-            Ingredient(name: "Lemon wedge", grams: 15, per100g: Nutrients(kcal: 29, proteinG: 1.1, carbsG: 9.3, fatG: 0.3, fiberG: 2.8, sugarG: 2.5, sodiumMg: 2), confidence: .high),
+            Ingredient(name: "Grilled salmon fillet", grams: 140, per100g: Nutrients(kcal: 206, proteinG: 22, carbsG: 0, fatG: 13, fiberG: 0, sugarG: 0, sodiumMg: 61, saturatedFatG: 2.5, monoFatG: 4.5, polyFatG: 4, cholesterolMg: 63, potassiumMg: 384, calciumMg: 15, ironMg: 0.3, magnesiumMg: 30, zincMg: 0.4, vitaminAMcg: 15, vitaminDMcg: 13, vitaminB12Mcg: 2.8, folateMcg: 34, hasDetail: true), confidence: .medium, note: "About 12 × 6 cm and 2.5 cm thick"),
+            Ingredient(name: "Steamed white rice", grams: 180, per100g: Nutrients(kcal: 130, proteinG: 2.7, carbsG: 28, fatG: 0.3, fiberG: 0.4, sugarG: 0.1, sodiumMg: 1, saturatedFatG: 0.1, monoFatG: 0.1, polyFatG: 0.1, potassiumMg: 35, calciumMg: 10, ironMg: 1.2, magnesiumMg: 12, zincMg: 0.5, folateMcg: 58, hasDetail: true), confidence: .high, note: "Roughly one cup"),
+            Ingredient(name: "Steamed broccoli", grams: 85, per100g: Nutrients(kcal: 35, proteinG: 2.4, carbsG: 7.2, fatG: 0.4, fiberG: 3.3, sugarG: 1.4, sodiumMg: 41, saturatedFatG: 0.1, polyFatG: 0.2, potassiumMg: 293, calciumMg: 40, ironMg: 0.7, magnesiumMg: 21, zincMg: 0.45, vitaminAMcg: 77, vitaminCMg: 65, folateMcg: 108, hasDetail: true), confidence: .high),
+            Ingredient(name: "Olive oil (cooking)", grams: 7, per100g: Nutrients(kcal: 884, proteinG: 0, carbsG: 0, fatG: 100, fiberG: 0, sugarG: 0, sodiumMg: 2, saturatedFatG: 14, monoFatG: 73, polyFatG: 10.5, potassiumMg: 1, calciumMg: 1, ironMg: 0.6, hasDetail: true), visibility: .inferred, confidence: .low, note: "Sheen on the salmon suggests it was oiled"),
+            Ingredient(name: "Lemon wedge", grams: 15, per100g: Nutrients(kcal: 29, proteinG: 1.1, carbsG: 9.3, fatG: 0.3, fiberG: 2.8, sugarG: 2.5, sodiumMg: 2, saturatedFatG: 0, potassiumMg: 138, calciumMg: 26, ironMg: 0.6, magnesiumMg: 8, zincMg: 0.1, vitaminAMcg: 1, vitaminCMg: 53, folateMcg: 11, hasDetail: true), confidence: .high),
         ]
     )
 

@@ -87,6 +87,36 @@ struct MinorStat: View {
     }
 }
 
+/// The finer breakdown, folded away by default. Only shown for meals that have it.
+struct MoreNutrients: View {
+    let totals: Nutrients
+
+    var body: some View {
+        DisclosureGroup("More nutrients") {
+            row("Saturated fat", totals.saturatedFatG, "g")
+            row("Monounsaturated fat", totals.monoFatG, "g")
+            row("Polyunsaturated fat", totals.polyFatG, "g")
+            row("Cholesterol", totals.cholesterolMg, "mg")
+            row("Potassium", totals.potassiumMg, "mg")
+            row("Calcium", totals.calciumMg, "mg")
+            row("Iron", totals.ironMg, "mg")
+            row("Magnesium", totals.magnesiumMg, "mg")
+            row("Zinc", totals.zincMg, "mg")
+            row("Vitamin A", totals.vitaminAMcg, "µg")
+            row("Vitamin C", totals.vitaminCMg, "mg")
+            row("Vitamin D", totals.vitaminDMcg, "µg")
+            row("Vitamin B12", totals.vitaminB12Mcg, "µg")
+            row("Folate", totals.folateMcg, "µg")
+            row("Caffeine", totals.caffeineMg, "mg")
+            row("Water", totals.waterMl, "mL")
+        }
+    }
+
+    private func row(_ label: String, _ value: Double, _ unit: String) -> some View {
+        LabeledContent(label, value: "\(value >= 10 ? value.wholeText : value.shortText) \(unit)").font(.subheadline)
+    }
+}
+
 /// One ingredient with an editable weight. Calories follow the weight.
 struct IngredientRow: View {
     @Binding var item: Ingredient

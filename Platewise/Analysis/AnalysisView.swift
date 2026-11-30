@@ -131,6 +131,14 @@ struct AnalysisView: View {
             TotalsCard(totals: analysis.totals, grams: analysis.totalGrams)
         }
 
+        if analysis.totals.hasDetail {
+            Section {
+                MoreNutrients(totals: analysis.totals)
+            } footer: {
+                Text("These come from typical values for each ingredient and are rougher than the calories and macros.")
+            }
+        }
+
         Section {
             ForEach($analysis.items) { $item in
                 IngredientRow(item: $item, focus: $focusedItem)
@@ -207,8 +215,11 @@ struct AnalysisView: View {
         result.items.removeAll { $0.grams <= 0 }
         if result.dishName.trimmingCharacters(in: .whitespaces).isEmpty { result.dishName = "Meal" }
         let stored = draft.image.jpegData(maxLongEdge: 1280, quality: 0.75)
-        context.insert(Meal(analysis: result, photo: stored, geometry: draft.geometry))
+        let isSample = draft.source == .demo || AnalyzerFactory.forceDemo
+        let meal = Meal(analysis: result, photo: stored, geometry: draft.geometry, isSample: isSample)
+        context.insert(meal)
         try? context.save()
+        HealthSync.shared.upsert(meal)
         onSaved()
         dismiss()
     }

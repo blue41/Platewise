@@ -33,7 +33,12 @@ answer, which is handy for UI work.
 Checked so far: the core package tests, the app tests, and the full flow in
 the simulator with the demo analyzer (analyse, edit weights, re-analyse with a
 note, remove an ingredient, save, edit and delete a logged meal, relaunch).
-The app also compiles for a real device.
+The app also compiles for a real device. Apple Health was checked in the
+simulator by reading its Health store after each step: the first sync, a
+weight edit, a delete, and a demo meal (which is not written). Reading was
+checked there too, against a workout another app had recorded and against
+seeded steps, sleep, weight, body fat and glucose. None of it has been checked
+on a phone with real Health data yet.
 
 Built and unit-tested, but **not yet run for real**:
 
@@ -62,16 +67,69 @@ Built and unit-tested, but **not yet run for real**:
    1568 px) and those measurements go to the Messages API. The reply is
    constrained to a JSON schema with structured outputs: one row per
    ingredient with grams, visible or assumed, confidence, and nutrition per
-   100 g.
+   100 g (23 values, from calories to caffeine).
 4. **Review** (`Platewise/Analysis`). Totals are always computed in the app
    from grams × per-100 g values, so editing a weight recalculates everything.
    A note such as "it's brown rice, fried in butter" re-runs the analysis with
    that information.
 5. **Log** (`Platewise/Log`). Meals are stored on the device with SwiftData,
    with a daily summary against calorie and protein goals and a 7-day chart.
+6. **Apple Health** (`Platewise/Health`). Optional, off until you turn it on
+   in Settings. See below.
 
 `PlateCore` holds everything that does not need UIKit and is compiled straight
 into the app target. It is also a Swift package so its tests run on the Mac.
+
+## Apple Health
+
+Turn on **Settings → Use Apple Health** and choose what to allow when Health
+asks. Writing and reading are separate lists there; either can be left off.
+
+**What is written.** Saving a meal writes one food entry to Health, at the
+time the meal was logged, with:
+
+- calories, protein, carbs, fat, fibre, sugar and sodium;
+- saturated, monounsaturated and polyunsaturated fat, and cholesterol;
+- potassium, calcium, iron, magnesium and zinc;
+- vitamins A, C, D and B12, and folate;
+- caffeine, and water from drinks and soups.
+
+The second group onwards comes from typical food-composition values for each
+ingredient. They are rougher than the calories and macros, the app says so
+where it shows them ("More nutrients"), and meals logged before they existed
+simply do not have them.
+
+Changing a logged meal's weights or name replaces its entry, and deleting the
+meal removes it. Each sample carries the meal's id
+(`HKMetadataKeyExternalUUID`), which is how the app finds it again. Turning the
+switch on also writes the meals already in the log, and **Sync All Meals Now**
+repeats that safely. The demo meal is marked as sample data and never written.
+Platewise only ever deletes entries it wrote itself.
+
+**What is read.** Shown in the app and kept on the phone; none of it goes to
+Claude or anywhere else.
+
+- **Active and resting energy.** Both appear on the Today screen. Active
+  energy is added to the day's calorie budget ("Goal 2,000 + 350 active");
+  turn that off with **Add Active Calories to Goal**. Resting energy is not
+  added, because a daily goal already covers it. Trends marks each day's total
+  burn on the calorie chart.
+- **Steps, workouts and last night's sleep** for the day being viewed.
+- **Weight and body fat.** The latest values on Today and a 90-day weight
+  chart in Trends, in the unit chosen in Health.
+- **Blood glucose.** A meal's screen charts the readings from 30 minutes
+  before to 3 hours after it, when there are at least two.
+
+Health never tells an app that reading was refused: a refused category just
+looks empty, so the app shows nothing for it instead of an error.
+
+While the switch is off the app does not touch Health at all, so a meal edited
+or deleted in that time keeps its old entry there. What is already in Health
+stays; remove it in the Health app under the Platewise source. A failed write
+is shown in Settings under the switch, not on the meal.
+
+Not built: changing the protein goal on workout days, and any analysis linking
+sleep to late meals or caffeine.
 
 ## Claude API details
 
@@ -94,7 +152,7 @@ into the app target. It is also a Swift package so its tests run on the Mac.
 cd PlateCore && swift test
 ```
 
-runs 27 tests on the Mac: nutrition maths, decoding and clamping of the model's
+runs 30 tests on the Mac: nutrition maths, decoding and clamping of the model's
 answer, request shape and headers, response and error parsing, retry
 behaviour, and the depth geometry against synthetic scenes (a box on a table,
 tilted camera, sensor noise, missing depth).
@@ -103,7 +161,8 @@ tilted camera, sensor noise, missing depth).
 xcodebuild -project Platewise.xcodeproj -scheme Platewise -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
-runs the app's own tests on the simulator.
+runs the app's own 13 tests on the simulator, including how a meal is turned
+into Apple Health samples.
 
 ## Limits worth knowing
 
@@ -117,5 +176,5 @@ runs the app's own tests on the simulator.
   holds the key and forwards the request.
 - **Privacy.** The photo, the depth measurements and any note are sent to
   Anthropic's API. The meal log never leaves the phone.
-- **One photo per meal, portrait only.** There is no barcode scanning, manual
-  food search or HealthKit export yet.
+- **One photo per meal, portrait only.** There is no barcode scanning or
+  manual food search yet.

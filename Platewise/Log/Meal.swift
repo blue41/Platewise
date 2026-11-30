@@ -14,8 +14,10 @@ final class Meal {
     @Attribute(.externalStorage) var photo: Data?
     var itemsData: Data
     var geometryData: Data?
+    /// True for the built-in demo meal: canned numbers, never written to Apple Health.
+    var isSample: Bool = false
 
-    init(date: Date = .now, analysis: MealAnalysis, photo: Data?, geometry: PortionGeometry?) {
+    init(date: Date = .now, analysis: MealAnalysis, photo: Data?, geometry: PortionGeometry?, isSample: Bool = false) {
         self.id = UUID()
         self.date = date
         self.dishName = analysis.dishName
@@ -25,6 +27,7 @@ final class Meal {
         self.photo = photo
         self.itemsData = (try? JSONEncoder().encode(analysis.items)) ?? Data()
         self.geometryData = geometry.flatMap { try? JSONEncoder().encode($0) }
+        self.isSample = isSample
     }
 
     var items: [Ingredient] {

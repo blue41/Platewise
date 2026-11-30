@@ -51,6 +51,60 @@ final class NutritionTests: XCTestCase {
         XCTAssertEqual(meal.items[1].per100g.kcal, 900, "impossible energy density is clamped")
         XCTAssertEqual(meal.items[1].per100g.proteinG, 0, "negative values are clamped")
         XCTAssertEqual(meal.items[1].note, "for grilling")
+        XCTAssertFalse(meal.totals.hasDetail, "an answer in the shorter shape has no finer breakdown")
+    }
+
+    func testMealsSavedBeforeTheFinerBreakdownStillDecode() throws {
+        // Exactly what earlier versions stored for an ingredient.
+        let stored = """
+        [{"id": "5C7A7C00-0000-4000-8000-000000000001", "name": "rice", "grams": 150, "visibility": "visible",
+          "confidence": "high", "note": "",
+          "per100g": {"kcal": 130, "proteinG": 2.7, "carbsG": 28, "fatG": 0.3, "fiberG": 0.4, "sugarG": 0.1, "sodiumMg": 1}}]
+        """
+        let items = try JSONDecoder().decode([Ingredient].self, from: Data(stored.utf8))
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items[0].nutrients.kcal, 195, accuracy: 0.001)
+        XCTAssertEqual(items[0].per100g.potassiumMg, 0)
+        XCTAssertFalse(items[0].per100g.hasDetail, "old meals must not claim figures they never had")
+    }
+
+    func testScalingAndAddingCoverEveryAmount() throws {
+        var one = Nutrients()
+        for amount in Nutrients.amounts { one[keyPath: amount] = 1 }
+        one.hasDetail = true
+        // Every Double the type stores must be in the list, or it would be dropped silently.
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(one)) as? [String: Any]
+        let numbers = (encoded ?? [:]).filter { $0.key != "hasDetail" }
+        XCTAssertEqual(numbers.count, Nutrients.amounts.count)
+        XCTAssertTrue(numbers.values.allSatisfy { ($0 as? Double) == 1 }, "\(numbers)")
+
+        let tripled = one.scaled(by: 3)
+        let sum = tripled + one
+        for amount in Nutrients.amounts {
+            XCTAssertEqual(tripled[keyPath: amount], 3)
+            XCTAssertEqual(sum[keyPath: amount], 4)
+        }
+        XCTAssertTrue((Nutrients.zero + one).hasDetail)
+        XCTAssertFalse((Nutrients.zero + Nutrients(kcal: 5)).hasDetail)
+        XCTAssertEqual(try JSONDecoder().decode(Nutrients.self, from: JSONEncoder().encode(sum)), sum)
+    }
+
+    func testPayloadCarriesTheFinerBreakdown() throws {
+        let text = """
+        {"is_food": true, "dish_name": "Latte", "summary": "A latte.", "confidence": "high", "portion_notes": "",
+         "items": [{"name": "latte", "grams": 300, "visibility": "visible", "confidence": "high", "note": "",
+           "per_100g": {"kcal": 45, "protein_g": 2.5, "carbs_g": 3.8, "fat_g": 2.3, "fiber_g": 0, "sugar_g": 3.8, "sodium_mg": 35,
+             "saturated_fat_g": 1.4, "monounsaturated_fat_g": 0.6, "polyunsaturated_fat_g": 0.1, "cholesterol_mg": 8,
+             "potassium_mg": 130, "calcium_mg": 95, "iron_mg": 0, "magnesium_mg": 10, "zinc_mg": 0.3,
+             "vitamin_a_mcg": 25, "vitamin_c_mg": 0, "vitamin_d_mcg": 0.3, "vitamin_b12_mcg": 0.3, "folate_mcg": 4,
+             "caffeine_mg": 25, "water_ml": 400}}]}
+        """
+        let totals = try AnalysisPayload.decode(modelText: text).totals
+        XCTAssertTrue(totals.hasDetail)
+        XCTAssertEqual(totals.caffeineMg, 75, accuracy: 0.001)
+        XCTAssertEqual(totals.calciumMg, 285, accuracy: 0.001)
+        XCTAssertEqual(totals.saturatedFatG, 4.2, accuracy: 0.001)
+        XCTAssertEqual(totals.waterMl, 300, accuracy: 0.001, "more than 100 mL per 100 g is clamped")
     }
 
     func testNotFoodReturnsNoItems() throws {

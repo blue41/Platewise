@@ -10,30 +10,86 @@ struct Nutrients: Codable, Equatable, Hashable {
     var sugarG: Double = 0
     var sodiumMg: Double = 0
 
+    // The finer breakdown. These come from typical food-composition values and
+    // are rougher than the figures above.
+    var saturatedFatG: Double = 0
+    var monoFatG: Double = 0
+    var polyFatG: Double = 0
+    var cholesterolMg: Double = 0
+    var potassiumMg: Double = 0
+    var calciumMg: Double = 0
+    var ironMg: Double = 0
+    var magnesiumMg: Double = 0
+    var zincMg: Double = 0
+    var vitaminAMcg: Double = 0
+    var vitaminCMg: Double = 0
+    var vitaminDMcg: Double = 0
+    var vitaminB12Mcg: Double = 0
+    var folateMcg: Double = 0
+    var caffeineMg: Double = 0
+    /// Fluid from drinks and soups, not the moisture inside solid food.
+    var waterMl: Double = 0
+
+    /// False for meals analysed before the finer breakdown existed, so their
+    /// missing figures are hidden instead of shown as zero.
+    var hasDetail: Bool = false
+
     static let zero = Nutrients()
 
+    /// Every amount, so scaling and adding can never skip one.
+    static let amounts: [WritableKeyPath<Nutrients, Double>] = [
+        \.kcal, \.proteinG, \.carbsG, \.fatG, \.fiberG, \.sugarG, \.sodiumMg,
+        \.saturatedFatG, \.monoFatG, \.polyFatG, \.cholesterolMg,
+        \.potassiumMg, \.calciumMg, \.ironMg, \.magnesiumMg, \.zincMg,
+        \.vitaminAMcg, \.vitaminCMg, \.vitaminDMcg, \.vitaminB12Mcg, \.folateMcg,
+        \.caffeineMg, \.waterMl,
+    ]
+
     func scaled(by factor: Double) -> Nutrients {
-        Nutrients(
-            kcal: kcal * factor,
-            proteinG: proteinG * factor,
-            carbsG: carbsG * factor,
-            fatG: fatG * factor,
-            fiberG: fiberG * factor,
-            sugarG: sugarG * factor,
-            sodiumMg: sodiumMg * factor
-        )
+        var result = self
+        for amount in Self.amounts { result[keyPath: amount] *= factor }
+        return result
     }
 
     static func + (a: Nutrients, b: Nutrients) -> Nutrients {
-        Nutrients(
-            kcal: a.kcal + b.kcal,
-            proteinG: a.proteinG + b.proteinG,
-            carbsG: a.carbsG + b.carbsG,
-            fatG: a.fatG + b.fatG,
-            fiberG: a.fiberG + b.fiberG,
-            sugarG: a.sugarG + b.sugarG,
-            sodiumMg: a.sodiumMg + b.sodiumMg
-        )
+        var result = a
+        for amount in amounts { result[keyPath: amount] += b[keyPath: amount] }
+        result.hasDetail = a.hasDetail || b.hasDetail
+        return result
+    }
+}
+
+extension Nutrients {
+    /// Meals saved by earlier versions hold only some of these keys, so every
+    /// key is optional when reading.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        func amount(_ key: CodingKeys) throws -> Double { try values.decodeIfPresent(Double.self, forKey: key) ?? 0 }
+        self.init()
+        kcal = try amount(.kcal)
+        proteinG = try amount(.proteinG)
+        carbsG = try amount(.carbsG)
+        fatG = try amount(.fatG)
+        fiberG = try amount(.fiberG)
+        sugarG = try amount(.sugarG)
+        sodiumMg = try amount(.sodiumMg)
+        saturatedFatG = try amount(.saturatedFatG)
+        monoFatG = try amount(.monoFatG)
+        polyFatG = try amount(.polyFatG)
+        cholesterolMg = try amount(.cholesterolMg)
+        potassiumMg = try amount(.potassiumMg)
+        calciumMg = try amount(.calciumMg)
+        ironMg = try amount(.ironMg)
+        magnesiumMg = try amount(.magnesiumMg)
+        zincMg = try amount(.zincMg)
+        vitaminAMcg = try amount(.vitaminAMcg)
+        vitaminCMg = try amount(.vitaminCMg)
+        vitaminDMcg = try amount(.vitaminDMcg)
+        vitaminB12Mcg = try amount(.vitaminB12Mcg)
+        folateMcg = try amount(.folateMcg)
+        caffeineMg = try amount(.caffeineMg)
+        waterMl = try amount(.waterMl)
+        hasDetail = try values.decodeIfPresent(Bool.self, forKey: .hasDetail) ?? false
     }
 }
 
