@@ -29,5 +29,14 @@ struct RootView: View {
                 .tag(Tab.settings)
         }
         .task { await HealthSync.shared.refreshAccessIfEnabled() }
+        .alert("Couldn't Save", isPresented: saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(SaveFailures.shared.message ?? "")
+        }
+    }
+
+    private var saveFailed: Binding<Bool> {
+        Binding(get: { SaveFailures.shared.message != nil }, set: { if !$0 { SaveFailures.shared.message = nil } })
     }
 }

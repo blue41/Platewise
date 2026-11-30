@@ -96,12 +96,7 @@ struct MealDetailView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Meal")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focusedItem = nil }
-            }
-        }
+        .keyboardDoneBar(isActive: focusedItem != nil) { focusedItem = nil }
         .onAppear {
             items = meal.items
             healthRecord = meal.healthRecord
@@ -110,7 +105,7 @@ struct MealDetailView: View {
             guard updated != meal.items else { return }
             meal.items = updated
             // Autosave can lag by seconds; an edit must survive the app being closed right away.
-            try? context.save()
+            SaveFailures.shared.attempt("Saving your change", context.save)
         }
         .task(id: HealthSync.shared.accessVersion) {
             glucose = HealthSync.shared.isEnabled ? await HealthReader.glucose(around: meal.date) : nil
@@ -122,10 +117,15 @@ struct MealDetailView: View {
         }
         .confirmationDialog("Delete this meal from your log?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete Meal", role: .destructive) {
-                deleted = true
-                HealthSync.shared.remove(mealID: meal.id)
+                let id = meal.id
                 context.delete(meal)
-                try? context.save()
+                guard SaveFailures.shared.attempt("Deleting this meal", context.save) == nil else {
+                    // Still in the log, so it stays on screen and in Apple Health.
+                    context.rollback()
+                    return
+                }
+                deleted = true
+                HealthSync.shared.remove(mealID: id)
                 dismiss()
             }
         }
@@ -133,7 +133,8 @@ struct MealDetailView: View {
 
     private func saveChanges() {
         guard !deleted else { return }
-        try? context.save()
+        // Apple Health only gets what the log really holds.
+        guard SaveFailures.shared.attempt("Saving your changes to this meal", context.save) == nil else { return }
         // Apple Health is written once per change to what it stores, not per keystroke.
         if meal.healthRecord != healthRecord {
             healthRecord = meal.healthRecord

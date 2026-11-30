@@ -41,3 +41,30 @@ final class Meal {
         geometryData.flatMap { try? JSONDecoder().decode(PortionGeometry.self, from: $0) }
     }
 }
+
+extension Sequence where Element == Meal {
+    /// The meals that count toward daily totals and Trends: all but demo meals.
+    var counted: [Meal] { filter { !$0.isSample } }
+}
+
+enum LogDate {
+    /// The day the Today screen should show when the app comes back or the date
+    /// changes: the new today if it was showing today, otherwise the day the
+    /// user chose.
+    static func shownDay(_ day: Date, followsToday: Bool, now: Date = .now, calendar: Calendar = .current) -> Date {
+        followsToday ? calendar.startOfDay(for: now) : day
+    }
+
+    /// The date for a meal logged while `day` is on screen: now when that is
+    /// today, otherwise that day at the current time of day.
+    static func forMeal(loggedOn day: Date, now: Date = .now, calendar: Calendar = .current) -> Date {
+        if calendar.isDate(day, inSameDayAs: now) { return now }
+        let start = calendar.startOfDay(for: day)
+        let time = calendar.dateComponents([.hour, .minute, .second], from: now)
+        if let date = calendar.date(bySettingHour: time.hour ?? 12, minute: time.minute ?? 0, second: time.second ?? 0, of: start),
+           calendar.isDate(date, inSameDayAs: start) {
+            return date
+        }
+        return start.addingTimeInterval(12 * 3600)
+    }
+}

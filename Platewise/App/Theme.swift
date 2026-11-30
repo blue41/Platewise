@@ -47,3 +47,24 @@ struct Tag: View {
             .foregroundStyle(tint)
     }
 }
+
+extension View {
+    /// A "Done" bar above the keyboard while `isActive` is true.
+    ///
+    /// Used instead of a `.keyboard` toolbar: on iOS 18.1 SwiftUI's own bar logs
+    /// "Invalid frame dimension (negative or non-finite)" each time a screen
+    /// that declares one appears.
+    func keyboardDoneBar(isActive: Bool, done: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if isActive {
+                HStack {
+                    Spacer()
+                    Button("Done", action: done).fontWeight(.semibold)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.bar)
+            }
+        }
+    }
+}

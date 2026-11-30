@@ -15,6 +15,8 @@ struct TodayView: View {
     @State private var activity = DayActivity()
 
     @State private var day = Calendar.current.startOfDay(for: .now)
+    /// False once the user has stepped back to an earlier day.
+    @State private var followsToday = true
     @State private var draft: MealDraft?
     @State private var showCamera = false
     @State private var capturedPhoto: CapturedPhoto?
@@ -51,7 +53,7 @@ struct TodayView: View {
 
                 Section {
                     DaySummary(
-                        totals: dayMeals.reduce(.zero) { $0 + $1.totals },
+                        totals: dayMeals.counted.reduce(.zero) { $0 + $1.totals },
                         calorieGoal: calorieGoal,
                         activeKcal: healthEnabled && addActiveToGoal ? activity.activeKcal : nil,
                         proteinGoal: proteinGoal
@@ -88,13 +90,21 @@ struct TodayView: View {
                         }
                         .onDelete { offsets in
                             let doomed = offsets.map { dayMeals[$0] }
-                            doomed.forEach { HealthSync.shared.remove(mealID: $0.id) }
+                            let ids = doomed.map(\.id)
                             doomed.forEach(context.delete)
-                            try? context.save()
+                            guard SaveFailures.shared.attempt("Deleting this meal", context.save) == nil else {
+                                context.rollback()
+                                return
+                            }
+                            ids.forEach { HealthSync.shared.remove(mealID: $0) }
                         }
                     }
                 } header: {
                     Text("Meals")
+                } footer: {
+                    if dayMeals.contains(where: \.isSample) {
+                        Text("Sample meals are not counted in the totals above or in Trends.")
+                    }
                 }
             }
             .navigationTitle(isToday ? "Today" : day.formatted(.dateTime.weekday(.wide).day().month()))
@@ -110,6 +120,13 @@ struct TodayView: View {
             .safeAreaInset(edge: .bottom) { addButton }
         }
         .onAppear { hasKey = APIKeyStore.hasKey }
+        // Left on Today overnight, the screen must not keep showing (and logging to) yesterday.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { day = LogDate.shownDay(day, followsToday: followsToday) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            day = LogDate.shownDay(day, followsToday: followsToday)
+        }
         .task(id: HealthReload(day: day, enabled: healthEnabled, active: scenePhase == .active, version: HealthSync.shared.accessVersion)) {
             activity = healthEnabled ? await HealthReader.activity(on: day) : DayActivity()
         }
@@ -136,9 +153,8 @@ struct TodayView: View {
             }
         }
         .sheet(item: $draft) { draft in
-            AnalysisView(draft: draft) {
-                day = Calendar.current.startOfDay(for: .now)
-            }
+            // Logged to the day on screen, which then stays on screen.
+            AnalysisView(draft: draft, day: day)
         }
     }
 
@@ -163,6 +179,7 @@ struct TodayView: View {
     private func shiftDay(_ offset: Int) {
         guard let next = Calendar.current.date(byAdding: .day, value: offset, to: day) else { return }
         day = min(next, Calendar.current.startOfDay(for: .now))
+        followsToday = Calendar.current.isDateInToday(day)
     }
 }
 
@@ -287,7 +304,10 @@ private struct MealRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(meal.dishName).font(.body.weight(.medium)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(meal.dishName).font(.body.weight(.medium)).lineLimit(1)
+                    if meal.isSample { Tag(text: "Sample", tint: .purple) }
+                }
                 Text("\(meal.date.formatted(date: .omitted, time: .shortened)) · P \(totals.proteinG.wholeText) · C \(totals.carbsG.wholeText) · F \(totals.fatG.wholeText) g")
                     .font(.caption)
                     .foregroundStyle(.secondary)

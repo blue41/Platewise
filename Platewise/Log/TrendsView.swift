@@ -21,6 +21,8 @@ struct TrendsView: View {
     private var week: [DayTotal] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
+        // Demo meals are not real food: they are left out of the chart and the averages.
+        let meals = meals.counted
         return (0..<7).reversed().compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
             let dayMeals = meals.filter { calendar.isDate($0.date, inSameDayAs: day) }

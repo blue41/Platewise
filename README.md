@@ -28,6 +28,17 @@ Claude Console (platform.claude.com). Each analysed photo is billed to that key.
 Launching with the `-demoAnalyzer` argument makes every analysis use the canned
 answer, which is handy for UI work.
 
+A few behaviours worth knowing:
+
+- A meal is logged to the day shown on the Today screen. Viewing Saturday and
+  tapping **Log a Meal** logs to Saturday, at the current time of day.
+- Demo meals are tagged **Sample** and left out of the daily totals and Trends.
+- **Re-analyse with This Note** keeps the weights you typed, matched to the new
+  list by ingredient name. A weight whose ingredient is no longer listed is
+  named on screen instead of being dropped silently.
+- If the log can't be saved, an alert says so and the failure is logged
+  (subsystem `dev.platewise.ios`, category `storage`).
+
 ## Status
 
 Checked so far: the core package tests, the app tests, and the full flow in
@@ -152,7 +163,7 @@ sleep to late meals or caffeine.
 cd PlateCore && swift test
 ```
 
-runs 30 tests on the Mac: nutrition maths, decoding and clamping of the model's
+runs 36 tests on the Mac: nutrition maths, keeping manual weights across a re-analysis, decoding and clamping of the model's
 answer, request shape and headers, response and error parsing, retry
 behaviour, and the depth geometry against synthetic scenes (a box on a table,
 tilted camera, sensor noise, missing depth).
@@ -161,8 +172,9 @@ tilted camera, sensor noise, missing depth).
 xcodebuild -project Platewise.xcodeproj -scheme Platewise -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
-runs the app's own 13 tests on the simulator, including how a meal is turned
-into Apple Health samples.
+runs the app's own 21 tests on the simulator, including how a meal is turned
+into Apple Health samples, how a failed save is reported, and which day a
+meal is logged to.
 
 ## Limits worth knowing
 

@@ -5,6 +5,8 @@ import SwiftUI
 /// ingredient list before saving it to the log.
 struct AnalysisView: View {
     let draft: MealDraft
+    /// The day on screen when Log a Meal was tapped; the meal is logged to it.
+    var day: Date = .now
     var onSaved: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
@@ -23,6 +25,11 @@ struct AnalysisView: View {
     @State private var attempt = 0
     @State private var showHeightMap = false
     @State private var showSettings = false
+    /// The ingredients as the last analysis returned them, to tell which weights were edited.
+    @State private var baseline: [Ingredient] = []
+    @State private var keptEdits = 0
+    @State private var lostEdits: [Ingredient] = []
+    @State private var saveError: String?
     @FocusState private var focusedItem: UUID?
     @FocusState private var noteFocused: Bool
 
@@ -78,15 +85,17 @@ struct AnalysisView: View {
                     Button("Save", action: save)
                         .disabled(phase != .ready || analysis.items.isEmpty)
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        focusedItem = nil
-                        noteFocused = false
-                    }
-                }
+            }
+            .keyboardDoneBar(isActive: focusedItem != nil || noteFocused) {
+                focusedItem = nil
+                noteFocused = false
             }
             .task(id: attempt) { await analyse() }
+            .alert("Couldn't Save", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "")
+            }
             .sheet(isPresented: $showSettings, onDismiss: { if APIKeyStore.hasKey { attempt += 1 } }) {
                 NavigationStack {
                     SettingsView()
@@ -125,6 +134,10 @@ struct AnalysisView: View {
                 if draft.geometry != nil { Tag(text: "LiDAR sized", tint: .green) }
                 if draft.source == .demo || AnalyzerFactory.forceDemo { Tag(text: "Sample data", tint: .purple) }
             }
+            if !Calendar.current.isDateInToday(day) {
+                LabeledContent("Logging to", value: day.formatted(.dateTime.weekday(.wide).day().month()))
+                    .font(.subheadline)
+            }
         }
 
         Section {
@@ -140,6 +153,11 @@ struct AnalysisView: View {
         }
 
         Section {
+            ForEach(lostEdits) { lost in
+                Label("Your \(lost.grams.wholeText) g for \(lost.name) wasn't kept: the new analysis doesn't list it.", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
             ForEach($analysis.items) { $item in
                 IngredientRow(item: $item, focus: $focusedItem)
             }
@@ -147,7 +165,11 @@ struct AnalysisView: View {
         } header: {
             Text("Ingredients (\(analysis.items.count))")
         } footer: {
-            Text("Change a weight to correct a portion; swipe to remove an ingredient. \"Assumed\" items can't be seen in the photo but are likely part of the dish.")
+            if keptEdits > 0 {
+                Text("Kept the \(keptEdits == 1 ? "weight" : "\(keptEdits) weights") you entered before re-analysing. Change a weight to correct a portion; swipe to remove an ingredient.")
+            } else {
+                Text("Change a weight to correct a portion; swipe to remove an ingredient. \"Assumed\" items can't be seen in the photo but are likely part of the dish.")
+            }
         }
 
         Section("How portions were sized") {
@@ -193,7 +215,13 @@ struct AnalysisView: View {
         do {
             let result = try await AnalyzerFactory.make(for: draft)
                 .analyze(image: draft.image, geometry: draft.geometry, note: note)
+            // Weights the user typed survive a re-analysis; the rest is replaced.
+            let carried = WeightCarryOver(fresh: result.items, shown: analysis.items, original: baseline)
+            baseline = result.items
             analysis = result
+            analysis.items = carried.items
+            keptEdits = carried.kept
+            lostEdits = carried.dropped
             phase = result.isFood ? .ready : .notFood(result.summary)
         } catch is CancellationError {
             return
@@ -216,9 +244,14 @@ struct AnalysisView: View {
         if result.dishName.trimmingCharacters(in: .whitespaces).isEmpty { result.dishName = "Meal" }
         let stored = draft.image.jpegData(maxLongEdge: 1280, quality: 0.75)
         let isSample = draft.source == .demo || AnalyzerFactory.forceDemo
-        let meal = Meal(analysis: result, photo: stored, geometry: draft.geometry, isSample: isSample)
+        let meal = Meal(date: LogDate.forMeal(loggedOn: day), analysis: result, photo: stored, geometry: draft.geometry, isSample: isSample)
         context.insert(meal)
-        try? context.save()
+        if let failure = SaveFailures.shared.attempt("Saving this meal", show: false, context.save) {
+            // Stay on this screen so Save can be tried again without logging the meal twice.
+            context.delete(meal)
+            saveError = failure
+            return
+        }
         HealthSync.shared.upsert(meal)
         onSaved()
         dismiss()
