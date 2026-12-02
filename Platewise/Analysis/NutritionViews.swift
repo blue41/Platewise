@@ -108,12 +108,33 @@ struct MoreNutrients: View {
             row("Vitamin B12", totals.vitaminB12Mcg, "µg")
             row("Folate", totals.folateMcg, "µg")
             row("Caffeine", totals.caffeineMg, "mg")
+            row("Alcohol", totals.alcoholG, "g")
             row("Water", totals.waterMl, "mL")
         }
     }
 
     private func row(_ label: String, _ value: Double, _ unit: String) -> some View {
         LabeledContent(label, value: "\(value >= 10 ? value.wholeText : value.shortText) \(unit)").font(.subheadline)
+    }
+}
+
+/// What a drink adds up to: volume, caffeine, sugar, alcohol and how much of it
+/// counts toward the water goal. Shown for anything that contains a drink.
+struct DrinkFacts: View {
+    let items: [Ingredient]
+    @AppStorage(VolumeUnit.settingKey) private var unitSetting = "auto"
+
+    var body: some View {
+        let unit = VolumeUnit.current(setting: unitSetting)
+        let drinks = items.filter { $0.drink != nil }
+        let totals = drinks.reduce(Nutrients.zero) { $0 + $1.nutrients }
+        LabeledContent("Volume", value: unit.text(ml: drinks.reduce(0) { $0 + $1.grams }))
+        LabeledContent("Counts toward water", value: unit.text(ml: totals.hydrationMl))
+        LabeledContent("Caffeine", value: "\(totals.caffeineMg.wholeText) mg")
+        LabeledContent("Sugar", value: "\(totals.sugarG.shortText) g")
+        if totals.alcoholG > 0 {
+            LabeledContent("Alcohol", value: totals.alcoholText)
+        }
     }
 }
 
@@ -142,8 +163,8 @@ struct IngredientRow: View {
                 HStack(spacing: 3) {
                     GramsField(grams: $item.grams)
                         .focused(focus, equals: item.id)
-                        .accessibilityLabel("\(item.name) weight in grams")
-                    Text("g").foregroundStyle(.secondary)
+                        .accessibilityLabel(item.drink == nil ? "\(item.name) weight in grams" : "\(item.name) volume in millilitres")
+                    Text(item.amountUnit).foregroundStyle(.secondary)
                 }
                 Text("\(item.nutrients.kcal.wholeText) kcal")
                     .font(.caption.weight(.semibold))

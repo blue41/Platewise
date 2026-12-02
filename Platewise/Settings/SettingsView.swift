@@ -8,6 +8,8 @@ struct SettingsView: View {
     @AppStorage("modelID") private var modelID = ClaudeModel.default.id
     @AppStorage("calorieGoal") private var calorieGoal = 2000.0
     @AppStorage("proteinGoal") private var proteinGoal = 110.0
+    @AppStorage(WaterSettings.goalKey) private var waterGoalMl = WaterGoal.defaultMl
+    @AppStorage(VolumeUnit.settingKey) private var unitSetting = "auto"
     @State private var hasKey = APIKeyStore.hasKey
     @State private var keyDraft = ""
     @State private var saveFailed = false
@@ -65,6 +67,20 @@ struct SettingsView: View {
                 }
                 Stepper(value: $proteinGoal, in: 20...400, step: 5) {
                     LabeledContent("Protein", value: "\(proteinGoal.wholeText) g")
+                }
+                let unit = VolumeUnit.current(setting: unitSetting)
+                Stepper {
+                    LabeledContent("Water", value: unit.text(ml: waterGoalMl))
+                } onIncrement: {
+                    waterGoalMl = unit.steppedGoal(fromMl: waterGoalMl, up: true)
+                } onDecrement: {
+                    waterGoalMl = unit.steppedGoal(fromMl: waterGoalMl, up: false)
+                }
+                .accessibilityIdentifier("waterGoalStepper")
+                Picker("Drink Volumes", selection: $unitSetting) {
+                    Text("Automatic").tag("auto")
+                    Text("Millilitres").tag(VolumeUnit.milliliters.rawValue)
+                    Text("Fluid ounces").tag(VolumeUnit.fluidOunces.rawValue)
                 }
             }
 
@@ -136,7 +152,7 @@ struct SettingsView: View {
         } header: {
             Text("Apple Health")
         } footer: {
-            Text("Each logged meal is written to Health with its calories, macros, vitamins, minerals, caffeine and water, and follows later edits and deletions. Sample meals are never written. Platewise reads your activity, steps, workouts, sleep, weight and blood glucose to show them next to your meals; they stay on this iPhone. Turning this off leaves what is already in Health untouched.")
+            Text("Each logged meal and drink is written to Health with its calories, macros, vitamins, minerals, caffeine and water, and follows later edits and deletions. Health gets a drink's fluid; the share that counts toward your water goal and its alcohol stay in Platewise. Sample entries are never written. Platewise reads your activity, steps, workouts, sleep, weight and blood glucose to show them next to your meals; they stay on this iPhone. Turning this off leaves what is already in Health untouched.")
         }
     }
 

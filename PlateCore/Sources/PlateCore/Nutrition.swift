@@ -29,6 +29,11 @@ struct Nutrients: Codable, Equatable, Hashable {
     var caffeineMg: Double = 0
     /// Fluid from drinks and soups, not the moisture inside solid food.
     var waterMl: Double = 0
+    /// Pure alcohol.
+    var alcoholG: Double = 0
+    /// What counts toward the daily water goal: a drink's volume scaled by its
+    /// kind's hydration factor, or the fluid in a soup.
+    var hydrationMl: Double = 0
 
     /// False for meals analysed before the finer breakdown existed, so their
     /// missing figures are hidden instead of shown as zero.
@@ -42,7 +47,7 @@ struct Nutrients: Codable, Equatable, Hashable {
         \.saturatedFatG, \.monoFatG, \.polyFatG, \.cholesterolMg,
         \.potassiumMg, \.calciumMg, \.ironMg, \.magnesiumMg, \.zincMg,
         \.vitaminAMcg, \.vitaminCMg, \.vitaminDMcg, \.vitaminB12Mcg, \.folateMcg,
-        \.caffeineMg, \.waterMl,
+        \.caffeineMg, \.waterMl, \.alcoholG, \.hydrationMl,
     ]
 
     func scaled(by factor: Double) -> Nutrients {
@@ -89,6 +94,9 @@ extension Nutrients {
         folateMcg = try amount(.folateMcg)
         caffeineMg = try amount(.caffeineMg)
         waterMl = try amount(.waterMl)
+        alcoholG = try amount(.alcoholG)
+        // Entries saved before hydration was tracked: their fluid counts in full.
+        hydrationMl = try values.decodeIfPresent(Double.self, forKey: .hydrationMl) ?? waterMl
         hasDetail = try values.decodeIfPresent(Bool.self, forKey: .hasDetail) ?? false
     }
 }
@@ -103,8 +111,8 @@ enum Visibility: String, Codable {
     case visible, inferred
 }
 
-/// One ingredient of a meal. Nutrition is stored per 100 g so that changing the
-/// weight recalculates everything.
+/// One ingredient of a meal, or one drink. Nutrition is stored per 100 g (per
+/// 100 mL for a drink) so that changing the amount recalculates everything.
 struct Ingredient: Codable, Equatable, Hashable, Identifiable {
     var id = UUID()
     var name: String
@@ -113,6 +121,8 @@ struct Ingredient: Codable, Equatable, Hashable, Identifiable {
     var visibility: Visibility = .visible
     var confidence: Confidence = .medium
     var note: String = ""
+    /// Set for a drink. `grams` then holds millilitres and `per100g` is per 100 mL.
+    var drink: DrinkKind?
 
     var nutrients: Nutrients { per100g.scaled(by: grams / 100) }
 }
@@ -128,4 +138,6 @@ struct MealAnalysis: Codable, Equatable {
     /// Totals are always summed from the ingredients, never taken from the model.
     var totals: Nutrients { items.reduce(.zero) { $0 + $1.nutrients } }
     var totalGrams: Double { items.reduce(0) { $0 + $1.grams } }
+    /// True when everything in it is a drink, so it is logged as a drink and not a meal.
+    var isDrinkOnly: Bool { !items.isEmpty && items.allSatisfy { $0.drink != nil } }
 }

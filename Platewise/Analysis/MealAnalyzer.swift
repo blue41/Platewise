@@ -2,7 +2,12 @@ import UIKit
 
 /// A photo waiting to be analysed, with whatever depth measurements came with it.
 struct MealDraft: Identifiable {
-    enum Source { case camera, library, demo }
+    enum Source {
+        case camera, library, demo, demoDrink
+
+        /// Canned answers: no network, and what is saved is marked as sample data.
+        var isDemo: Bool { self == .demo || self == .demoDrink }
+    }
 
     let id = UUID()
     let image: UIImage
@@ -32,7 +37,8 @@ enum AnalyzerFactory {
     static var forceDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demoAnalyzer") }
 
     static func make(for draft: MealDraft) -> MealAnalyzer {
-        draft.source == .demo || forceDemo ? DemoMealAnalyzer() : ClaudeMealAnalyzer()
+        if draft.source == .demoDrink { return DemoMealAnalyzer(answer: DemoDrink.analysis) }
+        return draft.source == .demo || forceDemo ? DemoMealAnalyzer() : ClaudeMealAnalyzer()
     }
 }
 

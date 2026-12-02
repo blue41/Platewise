@@ -27,6 +27,7 @@ struct AnalysisPayload: Decodable {
         let folateMcg: Double?
         let caffeineMg: Double?
         let waterMl: Double?
+        let alcoholG: Double?
 
         enum CodingKeys: String, CodingKey {
             case kcal
@@ -52,6 +53,7 @@ struct AnalysisPayload: Decodable {
             case folateMcg = "folate_mcg"
             case caffeineMg = "caffeine_mg"
             case waterMl = "water_ml"
+            case alcoholG = "alcohol_g"
         }
     }
 
@@ -62,10 +64,13 @@ struct AnalysisPayload: Decodable {
         let confidence: String
         let note: String
         let per100g: Per100g
+        // Optional so an answer in the older shape still decodes.
+        let drinkKind: String?
 
         enum CodingKeys: String, CodingKey {
             case name, grams, visibility, confidence, note
             case per100g = "per_100g"
+            case drinkKind = "drink_kind"
         }
     }
 
@@ -95,7 +100,7 @@ struct AnalysisPayload: Decodable {
         }
         let per100g: [String: Any] = [
             "type": "object",
-            "description": "Nutrition per 100 g of this ingredient in its as-served state.",
+            "description": "Nutrition per 100 g of this ingredient in its as-served state. For a drink (drink_kind other than \"none\") every value is per 100 mL instead.",
             "properties": [
                 "kcal": number("Energy in kilocalories per 100 g."),
                 "protein_g": number("Protein in grams per 100 g."),
@@ -120,11 +125,12 @@ struct AnalysisPayload: Decodable {
                 "folate_mcg": number("Folate in micrograms DFE per 100 g."),
                 "caffeine_mg": number("Caffeine in milligrams per 100 g."),
                 "water_ml": number("Fluid in millilitres per 100 g, for drinks and for soups or broths only (most drinks are 85 to 100). Use 0 for solid food, whatever its moisture."),
+                "alcohol_g": number("Pure alcohol in grams per 100 mL of a drink: percent ABV times 0.789. Use 0 when there is none."),
             ],
             "required": [
                 "kcal", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g", "sodium_mg",
                 "saturated_fat_g", "monounsaturated_fat_g", "polyunsaturated_fat_g", "cholesterol_mg", "potassium_mg", "calcium_mg", "iron_mg", "magnesium_mg",
-                "zinc_mg", "vitamin_a_mcg", "vitamin_c_mg", "vitamin_d_mcg", "vitamin_b12_mcg", "folate_mcg", "caffeine_mg", "water_ml",
+                "zinc_mg", "vitamin_a_mcg", "vitamin_c_mg", "vitamin_d_mcg", "vitamin_b12_mcg", "folate_mcg", "caffeine_mg", "water_ml", "alcohol_g",
             ],
             "additionalProperties": false,
         ]
@@ -132,7 +138,12 @@ struct AnalysisPayload: Decodable {
             "type": "object",
             "properties": [
                 "name": ["type": "string", "description": "Ingredient name with preparation, e.g. \"grilled salmon fillet\" or \"olive oil (cooking)\"."],
-                "grams": number("Estimated weight in grams as served."),
+                "grams": number("Estimated weight in grams as served. For a drink (drink_kind other than \"none\"), its volume in millilitres instead."),
+                "drink_kind": [
+                    "type": "string",
+                    "enum": ["none"] + DrinkKind.allCases.map(\.payloadName),
+                    "description": "\"none\" for food, including soups. Otherwise the kind of drink; \"other\" for a drink that fits no listed kind.",
+                ],
                 "visibility": [
                     "type": "string",
                     "enum": ["visible", "inferred"],
@@ -142,15 +153,15 @@ struct AnalysisPayload: Decodable {
                 "note": ["type": "string", "description": "Short reason for the amount or the inference. Empty string if there is nothing to add."],
                 "per_100g": per100g,
             ],
-            "required": ["name", "grams", "visibility", "confidence", "note", "per_100g"],
+            "required": ["name", "grams", "drink_kind", "visibility", "confidence", "note", "per_100g"],
             "additionalProperties": false,
         ]
         return [
             "type": "object",
             "properties": [
                 "is_food": ["type": "boolean", "description": "False when the photo does not show food or drink."],
-                "dish_name": ["type": "string", "description": "Short name for the meal, e.g. \"Salmon rice bowl\"."],
-                "summary": ["type": "string", "description": "One sentence describing what is on the plate."],
+                "dish_name": ["type": "string", "description": "Short name for the meal or drink, e.g. \"Salmon rice bowl\" or \"Iced latte\"."],
+                "summary": ["type": "string", "description": "One sentence describing what is on the plate or in the glass."],
                 "confidence": level,
                 "portion_notes": ["type": "string", "description": "How the portions were sized and what would most change the estimate."],
                 "items": ["type": "array", "items": item],
@@ -172,6 +183,8 @@ struct AnalysisPayload: Decodable {
             let grams = clamp(item.grams, 5000)
             guard !name.isEmpty, grams > 0 else { return nil }
             let n = item.per100g
+            let drink = item.drinkKind.flatMap(DrinkKind.init(payloadName:))
+            let water = clamp(n.waterMl ?? 0, 100)
             return Ingredient(
                 name: name,
                 grams: grams,
@@ -198,12 +211,16 @@ struct AnalysisPayload: Decodable {
                     vitaminB12Mcg: clamp(n.vitaminB12Mcg ?? 0, 10000),
                     folateMcg: clamp(n.folateMcg ?? 0, 100000),
                     caffeineMg: clamp(n.caffeineMg ?? 0, 20000),
-                    waterMl: clamp(n.waterMl ?? 0, 100),
+                    waterMl: water,
+                    alcoholG: clamp(n.alcoholG ?? 0, 100 * Alcohol.gramsPerMl),
+                    // A drink counts by its kind; a soup's fluid counts in full.
+                    hydrationMl: drink.map { 100 * $0.hydrationFactor } ?? water,
                     hasDetail: n.saturatedFatG != nil
                 ),
                 visibility: Visibility(rawValue: item.visibility) ?? .visible,
                 confidence: Confidence(rawValue: item.confidence) ?? .medium,
-                note: item.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                note: item.note.trimmingCharacters(in: .whitespacesAndNewlines),
+                drink: drink
             )
         }
         return MealAnalysis(

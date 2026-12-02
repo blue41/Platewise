@@ -3,10 +3,91 @@ import UIKit
 /// A drawn sample plate and a canned answer, so the flow can be tried without
 /// a camera, an API key or the network. Nothing here is sent anywhere.
 struct DemoMealAnalyzer: MealAnalyzer {
+    var answer = DemoMeal.analysis
+
     func analyze(image: UIImage, geometry: PortionGeometry?, note: String?) async throws -> MealAnalysis {
         try await Task.sleep(nanoseconds: 900_000_000)
-        return DemoMeal.analysis
+        return answer
     }
+}
+
+/// A drawn iced latte with a canned answer, to try the drink path of the photo flow.
+enum DemoDrink {
+    static var draft: MealDraft {
+        MealDraft(image: image, geometry: nil, source: .demoDrink)
+    }
+
+    static let analysis: MealAnalysis = {
+        var latte = Ingredient.drink(
+            name: "Iced latte",
+            kind: .coffee,
+            volumeMl: 350,
+            per100Ml: Nutrients(kcal: 44, proteinG: 2.4, carbsG: 3.7, fatG: 2.2, fiberG: 0, sugarG: 3.7, sodiumMg: 32, saturatedFatG: 1.4, monoFatG: 0.6, polyFatG: 0.1, cholesterolMg: 8, potassiumMg: 130, calciumMg: 85, magnesiumMg: 9, zincMg: 0.3, vitaminAMcg: 30, vitaminB12Mcg: 0.3, folateMcg: 4, caffeineMg: 22, waterMl: 90, hasDetail: true)
+        )
+        latte.confidence = .medium
+        latte.note = "Tall glass about three-quarters liquid, the rest ice"
+        return MealAnalysis(
+            dishName: "Iced latte",
+            summary: "A tall glass of iced latte made with whole milk.",
+            confidence: .medium,
+            portionNotes: "Sized from the glass: about 450 mL to the brim, with roughly a quarter of it ice. Whether the milk is whole or skimmed changes the calories most.",
+            items: [latte]
+        )
+    }()
+
+    static let image: UIImage = {
+        let size = CGSize(width: 1200, height: 1600)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
+            UIColor(red: 0.86, green: 0.84, blue: 0.80, alpha: 1).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+
+            // Glass, wider at the top
+            let glass = UIBezierPath()
+            glass.move(to: CGPoint(x: 360, y: 300))
+            glass.addLine(to: CGPoint(x: 840, y: 300))
+            glass.addLine(to: CGPoint(x: 780, y: 1300))
+            glass.addLine(to: CGPoint(x: 420, y: 1300))
+            glass.close()
+            cg.setShadow(offset: CGSize(width: 0, height: 24), blur: 50, color: UIColor.black.withAlphaComponent(0.35).cgColor)
+            UIColor(white: 0.97, alpha: 1).setFill()
+            glass.fill()
+            cg.setShadow(offset: .zero, blur: 0, color: nil)
+
+            // Coffee and milk
+            cg.saveGState()
+            glass.addClip()
+            UIColor(red: 0.78, green: 0.62, blue: 0.46, alpha: 1).setFill()
+            cg.fill(CGRect(x: 300, y: 430, width: 600, height: 900))
+            UIColor(red: 0.90, green: 0.80, blue: 0.68, alpha: 1).setFill()
+            cg.fill(CGRect(x: 300, y: 900, width: 600, height: 430))
+            // Ice
+            UIColor(white: 1, alpha: 0.55).setFill()
+            for (x, y, angle) in [(470.0, 500.0, 0.3), (640.0, 470.0, -0.2), (560.0, 640.0, 0.5), (700.0, 650.0, 0.1)] {
+                cg.saveGState()
+                cg.translateBy(x: x, y: y)
+                cg.rotate(by: angle)
+                UIBezierPath(roundedRect: CGRect(x: -65, y: -65, width: 130, height: 130), cornerRadius: 22).fill()
+                cg.restoreGState()
+            }
+            cg.restoreGState()
+
+            UIColor(white: 0.80, alpha: 1).setStroke()
+            glass.lineWidth = 10
+            glass.stroke()
+
+            // Straw
+            UIColor(red: 0.20, green: 0.55, blue: 0.40, alpha: 1).setStroke()
+            cg.setLineWidth(26)
+            cg.setLineCap(.round)
+            cg.move(to: CGPoint(x: 740, y: 150))
+            cg.addLine(to: CGPoint(x: 620, y: 1200))
+            cg.strokePath()
+        }
+    }()
 }
 
 enum DemoMeal {

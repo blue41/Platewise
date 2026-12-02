@@ -75,7 +75,7 @@ struct AnalysisView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(draft.source == .demo ? "Demo Meal" : "New Meal")
+            .navigationTitle(draft.source == .demoDrink ? "Demo Drink" : draft.source == .demo ? "Demo Meal" : analysis.isDrinkOnly ? "New Drink" : "New Meal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -132,7 +132,7 @@ struct AnalysisView: View {
             HStack(spacing: 6) {
                 Tag(text: analysis.confidence.label, tint: analysis.confidence.tint)
                 if draft.geometry != nil { Tag(text: "LiDAR sized", tint: .green) }
-                if draft.source == .demo || AnalyzerFactory.forceDemo { Tag(text: "Sample data", tint: .purple) }
+                if draft.source.isDemo || AnalyzerFactory.forceDemo { Tag(text: "Sample data", tint: .purple) }
             }
             if !Calendar.current.isDateInToday(day) {
                 LabeledContent("Logging to", value: day.formatted(.dateTime.weekday(.wide).day().month()))
@@ -141,7 +141,13 @@ struct AnalysisView: View {
         }
 
         Section {
-            TotalsCard(totals: analysis.totals, grams: analysis.totalGrams)
+            TotalsCard(totals: analysis.totals, grams: analysis.isDrinkOnly ? nil : analysis.totalGrams)
+        }
+
+        if analysis.items.contains(where: { $0.drink != nil }) {
+            Section("Drink") {
+                DrinkFacts(items: analysis.items)
+            }
         }
 
         if analysis.totals.hasDetail {
@@ -243,8 +249,8 @@ struct AnalysisView: View {
         result.items.removeAll { $0.grams <= 0 }
         if result.dishName.trimmingCharacters(in: .whitespaces).isEmpty { result.dishName = "Meal" }
         let stored = draft.image.jpegData(maxLongEdge: 1280, quality: 0.75)
-        let isSample = draft.source == .demo || AnalyzerFactory.forceDemo
-        let meal = Meal(date: LogDate.forMeal(loggedOn: day), analysis: result, photo: stored, geometry: draft.geometry, isSample: isSample)
+        let isSample = draft.source.isDemo || AnalyzerFactory.forceDemo
+        let meal = Meal(date: LogDate.forMeal(loggedOn: day), analysis: result, photo: stored, geometry: draft.geometry, isSample: isSample, isDrink: result.isDrinkOnly)
         context.insert(meal)
         if let failure = SaveFailures.shared.attempt("Saving this meal", show: false, context.save) {
             // Stay on this screen so Save can be tried again without logging the meal twice.

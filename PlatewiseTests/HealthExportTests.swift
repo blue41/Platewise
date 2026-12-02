@@ -108,7 +108,10 @@ final class HealthExportTests: XCTestCase {
 
     func testAsksToWriteNutritionOnly() {
         XCTAssertEqual(HealthExport.shareTypes.count, 23)
-        XCTAssertEqual(HealthExport.nutrientTypes.count, Nutrients.amounts.count, "every stored amount is written to Health")
+        // Alcohol and the hydration credit have no dietary type in Health and stay in the app.
+        let appOnly: Set<PartialKeyPath<Nutrients>> = [\Nutrients.alcoholG, \Nutrients.hydrationMl]
+        let written = Set(HealthExport.nutrientTypes.map { $0.value as PartialKeyPath<Nutrients> })
+        XCTAssertEqual(written, Set(Nutrients.amounts.map { $0 as PartialKeyPath<Nutrients> }).subtracting(appOnly), "every other stored amount is written to Health")
         XCTAssertTrue(HealthExport.shareTypes.allSatisfy { $0.identifier.hasPrefix("HKQuantityTypeIdentifierDietary") })
     }
 

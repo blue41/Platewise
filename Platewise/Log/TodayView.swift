@@ -11,6 +11,11 @@ struct TodayView: View {
     @AppStorage("proteinGoal") private var proteinGoal = 110.0
     @AppStorage(HealthSync.enabledKey) private var healthEnabled = false
     @AppStorage(HealthSync.addActiveKey) private var addActiveToGoal = true
+    @AppStorage(WaterSettings.goalKey) private var waterGoalMl = WaterGoal.defaultMl
+    @AppStorage(VolumeUnit.settingKey) private var unitSetting = "auto"
+    @State private var showDrinkSheet = false
+    @State private var showCustomWater = false
+    @State private var customWater = ""
     @Environment(\.scenePhase) private var scenePhase
     @State private var activity = DayActivity()
 
@@ -60,6 +65,20 @@ struct TodayView: View {
                     )
                 }
 
+                Section {
+                    WaterCard(
+                        totals: dayMeals.counted.reduce(.zero) { $0 + $1.totals },
+                        goalMl: waterGoalMl,
+                        unit: VolumeUnit.current(setting: unitSetting),
+                        addWater: { DrinkLog.logWater(ml: $0, on: day, in: context) },
+                        addCustom: {
+                            customWater = ""
+                            showCustomWater = true
+                        },
+                        addDrink: { showDrinkSheet = true }
+                    )
+                }
+
                 if healthEnabled, !activity.isEmpty {
                     Section {
                         ActivityRows(activity: activity)
@@ -68,8 +87,23 @@ struct TodayView: View {
                     }
                 }
 
+                let drinks = dayMeals.filter(\.isDrink)
+                if !drinks.isEmpty {
+                    Section("Drinks") {
+                        ForEach(drinks) { drink in
+                            NavigationLink {
+                                MealDetailView(meal: drink)
+                            } label: {
+                                DrinkRow(drink: drink, unit: VolumeUnit.current(setting: unitSetting))
+                            }
+                        }
+                        .onDelete { offsets in delete(offsets.map { drinks[$0] }) }
+                    }
+                }
+
+                let foods = dayMeals.filter { !$0.isDrink }
                 Section {
-                    if dayMeals.isEmpty {
+                    if foods.isEmpty {
                         VStack(spacing: 6) {
                             Image(systemName: "camera.viewfinder").font(.largeTitle).foregroundStyle(.tint)
                             Text(isToday ? "No meals logged yet" : "Nothing logged this day").font(.headline)
@@ -81,23 +115,14 @@ struct TodayView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 20)
                     } else {
-                        ForEach(dayMeals) { meal in
+                        ForEach(foods) { meal in
                             NavigationLink {
                                 MealDetailView(meal: meal)
                             } label: {
                                 MealRow(meal: meal)
                             }
                         }
-                        .onDelete { offsets in
-                            let doomed = offsets.map { dayMeals[$0] }
-                            let ids = doomed.map(\.id)
-                            doomed.forEach(context.delete)
-                            guard SaveFailures.shared.attempt("Deleting this meal", context.save) == nil else {
-                                context.rollback()
-                                return
-                            }
-                            ids.forEach { HealthSync.shared.remove(mealID: $0) }
-                        }
+                        .onDelete { offsets in delete(offsets.map { foods[$0] }) }
                     }
                 } header: {
                     Text("Meals")
@@ -156,6 +181,23 @@ struct TodayView: View {
             // Logged to the day on screen, which then stays on screen.
             AnalysisView(draft: draft, day: day)
         }
+        .sheet(isPresented: $showDrinkSheet) {
+            DrinkLogView(day: day)
+        }
+        .alert("Add Water", isPresented: $showCustomWater) {
+            TextField(VolumeUnit.current(setting: unitSetting).symbol, text: $customWater)
+                .keyboardType(.decimalPad)
+            Button("Add") {
+                // Parsed with the phone's own decimal separator.
+                let unit = VolumeUnit.current(setting: unitSetting)
+                if let amount = try? Double(customWater, format: .number), amount > 0 {
+                    DrinkLog.logWater(ml: min(unit.ml(from: amount), 5000), on: day, in: context)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("How much water, in \(VolumeUnit.current(setting: unitSetting).symbol)?")
+        }
     }
 
     private var addButton: some View {
@@ -163,6 +205,8 @@ struct TodayView: View {
             Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
             Button { showPicker = true } label: { Label("Choose from Library", systemImage: "photo.on.rectangle") }
             Button { draft = DemoMeal.draft } label: { Label("Try a Demo Meal", systemImage: "sparkles") }
+            Button { draft = DemoDrink.draft } label: { Label("Try a Demo Drink", systemImage: "cup.and.saucer") }
+            Button { showDrinkSheet = true } label: { Label("Log a Drink", systemImage: "drop") }
         } label: {
             Label("Log a Meal", systemImage: "camera.fill")
                 .font(.headline)
@@ -174,6 +218,16 @@ struct TodayView: View {
         }
         .padding(.bottom, 10)
         .accessibilityIdentifier("logMealButton")
+    }
+
+    private func delete(_ doomed: [Meal]) {
+        let ids = doomed.map(\.id)
+        doomed.forEach(context.delete)
+        guard SaveFailures.shared.attempt("Deleting this entry", context.save) == nil else {
+            context.rollback()
+            return
+        }
+        ids.forEach { HealthSync.shared.remove(mealID: $0) }
     }
 
     private func shiftDay(_ offset: Int) {
@@ -284,6 +338,97 @@ private struct DaySummary: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Water against the day's goal, quick ways to add more, and the day's
+/// caffeine, sugar and alcohol.
+private struct WaterCard: View {
+    let totals: Nutrients
+    let goalMl: Double
+    let unit: VolumeUnit
+    let addWater: (Double) -> Void
+    let addCustom: () -> Void
+    let addDrink: () -> Void
+
+    var body: some View {
+        let remaining = WaterGoal.remainingMl(hydrationMl: totals.hydrationMl, goalMl: goalMl)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Label("Water", systemImage: "drop.fill")
+                    .font(.headline)
+                    .foregroundStyle(MacroColor.water)
+                Spacer()
+                Text("\(unit.text(ml: totals.hydrationMl)) of \(unit.text(ml: goalMl))")
+                    .font(.subheadline.weight(.semibold))
+                    .contentTransition(.numericText())
+                    .accessibilityIdentifier("waterProgressText")
+            }
+            ProgressView(value: WaterGoal.progress(hydrationMl: totals.hydrationMl, goalMl: goalMl))
+                .tint(MacroColor.water)
+            Text(remaining > 0 ? "\(unit.text(ml: remaining)) to go" : "Goal reached")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                ForEach(unit.quickAdds, id: \.self) { amount in
+                    Button("+\(amount.wholeText) \(unit.symbol)") { addWater(unit.ml(from: amount)) }
+                        .accessibilityIdentifier("addWater\(Int(amount))")
+                }
+                Button("Custom", action: addCustom)
+                Button("Drink", action: addDrink)
+                    .accessibilityIdentifier("logDrinkButton")
+            }
+            .buttonStyle(.bordered)
+            .font(.subheadline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .tint(MacroColor.water)
+            Divider()
+            HStack {
+                MinorStat(label: "Caffeine", value: "\(totals.caffeineMg.wholeText) mg")
+                Spacer()
+                MinorStat(label: "Sugar", value: "\(totals.sugarG.wholeText) g")
+                Spacer()
+                MinorStat(label: "Alcohol", value: totals.standardDrinksText)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+private struct DrinkRow: View {
+    let drink: Meal
+    let unit: VolumeUnit
+
+    var body: some View {
+        let items = drink.items
+        let totals = items.reduce(Nutrients.zero) { $0 + $1.nutrients }
+        HStack(spacing: 12) {
+            Image(systemName: (items.first?.drink ?? .other).symbolName)
+                .foregroundStyle(MacroColor.water)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(drink.dishName).font(.body.weight(.medium)).lineLimit(1)
+                    if drink.isSample { Tag(text: "Sample", tint: .purple) }
+                }
+                Text(detail(totals))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+            Spacer()
+            Text(unit.text(ml: items.reduce(0) { $0 + $1.grams })).font(.subheadline.weight(.semibold))
+        }
+    }
+
+    private func detail(_ totals: Nutrients) -> String {
+        var parts = [drink.date.formatted(date: .omitted, time: .shortened)]
+        if totals.kcal >= 0.5 { parts.append("\(totals.kcal.wholeText) kcal") }
+        if totals.caffeineMg >= 0.5 { parts.append("\(totals.caffeineMg.wholeText) mg caffeine") }
+        if totals.alcoholG > 0 { parts.append("\(totals.alcoholG.shortText) g alcohol") }
+        // Non-breaking spaces keep each figure with its unit when the line wraps.
+        return parts.map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: " · ")
     }
 }
 

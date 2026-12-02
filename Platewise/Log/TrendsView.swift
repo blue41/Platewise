@@ -8,13 +8,17 @@ struct TrendsView: View {
     @AppStorage("calorieGoal") private var calorieGoal = 2000.0
     @AppStorage(HealthSync.enabledKey) private var healthEnabled = false
     @AppStorage(HealthSync.addActiveKey) private var addActiveToGoal = true
+    @AppStorage(WaterSettings.goalKey) private var waterGoalMl = WaterGoal.defaultMl
+    @AppStorage(VolumeUnit.settingKey) private var unitSetting = "auto"
     @State private var burned: [Date: DayBurn] = [:]
     @State private var weight: HealthSeries?
 
     private struct DayTotal: Identifiable {
         let day: Date
         let totals: Nutrients
+        /// Meals only: a day with nothing but water logged has no calories to average.
         let mealCount: Int
+        let entryCount: Int
         var id: Date { day }
     }
 
@@ -26,7 +30,7 @@ struct TrendsView: View {
         return (0..<7).reversed().compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
             let dayMeals = meals.filter { calendar.isDate($0.date, inSameDayAs: day) }
-            return DayTotal(day: day, totals: dayMeals.reduce(.zero) { $0 + $1.totals }, mealCount: dayMeals.count)
+            return DayTotal(day: day, totals: dayMeals.reduce(.zero) { $0 + $1.totals }, mealCount: dayMeals.filter { !$0.isDrink }.count, entryCount: dayMeals.count)
         }
     }
 
@@ -77,6 +81,54 @@ struct TrendsView: View {
                         Label("Dark ticks show calories burned (active plus resting) from Apple Health.", systemImage: "minus")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                }
+
+                let unit = VolumeUnit.current(setting: unitSetting)
+                let tracked = days.filter { $0.entryCount > 0 }
+                Section("Water, last 7 days") {
+                    Chart {
+                        ForEach(days) { day in
+                            BarMark(
+                                x: .value("Day", day.day, unit: .day),
+                                y: .value("Water", unit.value(fromMl: day.totals.hydrationMl))
+                            )
+                            .foregroundStyle(MacroColor.water.opacity(day.totals.hydrationMl >= waterGoalMl ? 1 : 0.55))
+                            .cornerRadius(4)
+                        }
+                        RuleMark(y: .value("Goal", unit.value(fromMl: waterGoalMl)))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                            .foregroundStyle(.secondary)
+                            .annotation(position: .top, alignment: .trailing) {
+                                Text("Goal").font(.caption2).foregroundStyle(.secondary)
+                            }
+                    }
+                    .chartXAxis {
+                        AxisMarks(values: .stride(by: .day)) { _ in
+                            AxisValueLabel(format: .dateTime.weekday(.narrow), centered: true)
+                        }
+                    }
+                    .frame(height: 160)
+                    .padding(.vertical, 8)
+                    .accessibilityLabel("Water per day in \(unit.symbol), last 7 days")
+                }
+
+                Section {
+                    if tracked.isEmpty {
+                        Text("Log water or a drink to see averages here.").foregroundStyle(.secondary)
+                    } else {
+                        let count = Double(tracked.count)
+                        let sum = tracked.reduce(Nutrients.zero) { $0 + $1.totals }
+                        LabeledContent("Water", value: unit.text(ml: sum.hydrationMl / count))
+                        LabeledContent("Caffeine", value: "\((sum.caffeineMg / count).wholeText) mg")
+                        LabeledContent("Sugar", value: "\((sum.sugarG / count).wholeText) g")
+                        LabeledContent("Alcohol", value: (sum.scaled(by: 1 / count)).alcoholText)
+                    }
+                } header: {
+                    Text("Drinks and sugar, daily average")
+                } footer: {
+                    if !tracked.isEmpty {
+                        Text("Averaged over the \(tracked.count) of the last 7 days that have anything logged. Sugar and caffeine include what was in meals.")
                     }
                 }
 

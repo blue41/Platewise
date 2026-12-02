@@ -51,7 +51,13 @@ struct MealDetailView: View {
 
             let totals = items.reduce(Nutrients.zero) { $0 + $1.nutrients }
             Section {
-                TotalsCard(totals: totals, grams: items.reduce(0) { $0 + $1.grams })
+                TotalsCard(totals: totals, grams: meal.isDrink ? nil : items.reduce(0) { $0 + $1.grams })
+            }
+
+            if items.contains(where: { $0.drink != nil }) {
+                Section("Drink") {
+                    DrinkFacts(items: items)
+                }
             }
 
             if totals.hasDetail {
@@ -72,7 +78,7 @@ struct MealDetailView: View {
                 }
             }
 
-            Section("Ingredients (\(items.count))") {
+            Section(meal.isDrink ? "Amount" : "Ingredients (\(items.count))") {
                 ForEach($items) { $item in
                     IngredientRow(item: $item, focus: $focusedItem)
                 }
@@ -90,11 +96,11 @@ struct MealDetailView: View {
             }
 
             Section {
-                Button("Delete Meal", role: .destructive) { confirmDelete = true }
+                Button(meal.isDrink ? "Delete Drink" : "Delete Meal", role: .destructive) { confirmDelete = true }
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Meal")
+        .navigationTitle(meal.isDrink ? "Drink" : "Meal")
         .navigationBarTitleDisplayMode(.inline)
         .keyboardDoneBar(isActive: focusedItem != nil) { focusedItem = nil }
         .onAppear {
@@ -115,11 +121,12 @@ struct MealDetailView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { saveChanges() }
         }
-        .confirmationDialog("Delete this meal from your log?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete Meal", role: .destructive) {
+        .confirmationDialog(meal.isDrink ? "Delete this drink from your log?" : "Delete this meal from your log?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(meal.isDrink ? "Delete Drink" : "Delete Meal", role: .destructive) {
                 let id = meal.id
+                let action = meal.isDrink ? "Deleting this drink" : "Deleting this meal"
                 context.delete(meal)
-                guard SaveFailures.shared.attempt("Deleting this meal", context.save) == nil else {
+                guard SaveFailures.shared.attempt(action, context.save) == nil else {
                     // Still in the log, so it stays on screen and in Apple Health.
                     context.rollback()
                     return

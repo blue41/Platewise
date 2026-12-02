@@ -91,6 +91,40 @@ Built and unit-tested, but **not yet run for real**:
 `PlateCore` holds everything that does not need UIKit and is compiled straight
 into the app target. It is also a Swift package so its tests run on the Mac.
 
+## Water and drinks
+
+The Today screen has a water card: progress against a daily goal, quick-add
+buttons (250 and 500 mL, or 8 and 16 fl oz), a custom amount, and **Drink** for
+anything else. It also shows the day's caffeine, sugar and alcohol. Trends
+charts water for the last seven days and averages the same four figures.
+
+- **A drink is a log entry like a meal**, marked as a drink, with one item
+  whose amount is millilitres. Editing, deleting and Apple Health therefore
+  work exactly as they do for meals, and a drink's calories and macros count
+  toward the day.
+- **Ways to log one:** the quick-add buttons, the Drink sheet (presets such as
+  coffee, tea, juice, milk, soda, beer and wine, every figure editable, or
+  Custom), or a photo through the normal analysis. The model is asked for each
+  item's `drink_kind`, a drink's volume in millilitres and its alcohol.
+  **Try a Demo Drink** walks that path offline.
+- **Hydration credit.** Only part of some drinks counts toward the water goal.
+  The defaults live in one place, `DrinkKind.hydrationFactor` in
+  `PlateCore/Sources/PlateCore/Drinks.swift`: water, sparkling water and sports
+  drinks 100%, tea and milk 90%, juice and soda 85%, coffee, smoothies and
+  other drinks 80%, energy drinks 70%, beer 50%, wine and cocktails 20%,
+  spirits 0%. They are rough conventions, not medical figures, and each drink's
+  share can be changed when logging it.
+- **Alcohol** is stored as grams of pure alcohol (% ABV × 0.789 g per mL) and
+  shown as standard drinks for the phone's region: 14 g in the United States,
+  13.45 g in Canada, 8 g (one unit) in the United Kingdom, 10 g elsewhere.
+- **Units.** Volumes are stored in millilitres. **Settings → Drink Volumes**
+  shows them in millilitres or US fluid ounces; Automatic follows the region.
+  The amount field on a logged drink's own screen is always millilitres.
+- **Apple Health** gets a drink's energy, macros, sugar, caffeine and fluid
+  (dietary water). The fluid is what is in the glass, not the hydration credit,
+  so Health's water can be higher than the water card. Alcohol is not written.
+- **Goal.** 2,000 mL a day by default, changed under Settings → Daily Goals.
+
 ## Apple Health
 
 Turn on **Settings → Use Apple Health** and choose what to allow when Health
@@ -163,7 +197,7 @@ sleep to late meals or caffeine.
 cd PlateCore && swift test
 ```
 
-runs 36 tests on the Mac: nutrition maths, keeping manual weights across a re-analysis, decoding and clamping of the model's
+runs 55 tests on the Mac: nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), decoding and clamping of the model's
 answer, request shape and headers, response and error parsing, retry
 behaviour, and the depth geometry against synthetic scenes (a box on a table,
 tilted camera, sensor noise, missing depth).
@@ -172,9 +206,9 @@ tilted camera, sensor noise, missing depth).
 xcodebuild -project Platewise.xcodeproj -scheme Platewise -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
-runs the app's own 21 tests on the simulator, including how a meal is turned
-into Apple Health samples, how a failed save is reported, and which day a
-meal is logged to.
+runs the app's own 30 tests on the simulator, including how a meal is turned
+into Apple Health samples, how a failed save is reported, which day a meal is
+logged to, and logging water and drinks against an in-memory store.
 
 ## Limits worth knowing
 

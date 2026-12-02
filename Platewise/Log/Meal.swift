@@ -16,8 +16,10 @@ final class Meal {
     var geometryData: Data?
     /// True for the built-in demo meal: canned numbers, never written to Apple Health.
     var isSample: Bool = false
+    /// "meal" or "drink". Water and other drinks are logged as entries of their own.
+    var kindRaw: String = "meal"
 
-    init(date: Date = .now, analysis: MealAnalysis, photo: Data?, geometry: PortionGeometry?, isSample: Bool = false) {
+    init(date: Date = .now, analysis: MealAnalysis, photo: Data?, geometry: PortionGeometry?, isSample: Bool = false, isDrink: Bool = false) {
         self.id = UUID()
         self.date = date
         self.dishName = analysis.dishName
@@ -28,6 +30,15 @@ final class Meal {
         self.itemsData = (try? JSONEncoder().encode(analysis.items)) ?? Data()
         self.geometryData = geometry.flatMap { try? JSONEncoder().encode($0) }
         self.isSample = isSample
+        self.kindRaw = isDrink ? "drink" : "meal"
+    }
+
+    var isDrink: Bool { kindRaw == "drink" }
+
+    /// A single drink as a log entry.
+    static func drink(_ item: Ingredient, date: Date = .now, isSample: Bool = false) -> Meal {
+        let analysis = MealAnalysis(dishName: item.name, summary: "", confidence: .high, portionNotes: "", items: [item])
+        return Meal(date: date, analysis: analysis, photo: nil, geometry: nil, isSample: isSample, isDrink: true)
     }
 
     var items: [Ingredient] {

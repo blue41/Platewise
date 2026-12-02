@@ -4,6 +4,7 @@ enum MacroColor {
     static let protein = Color(red: 0.91, green: 0.30, blue: 0.36)
     static let carbs = Color(red: 0.95, green: 0.58, blue: 0.16)
     static let fat = Color(red: 0.35, green: 0.45, blue: 0.90)
+    static let water = Color(red: 0.16, green: 0.60, blue: 0.92)
 }
 
 extension Double {
