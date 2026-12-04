@@ -21,9 +21,21 @@ enum Prompts {
     If the photo does not show food or drink, set is_food to false, say what you see instead in summary, and return an empty items list.
     """
 
+    /// Added to the system prompt when the person is deciding whether to eat something.
+    static let checkAddition = """
+    This time the person has not eaten it yet. They photographed it to help decide, so as well as the breakdown, fill in assessment. Judge the food as shown, in the portion shown, as a choice for a generally healthy adult, using what you estimated: calories for what it is, protein and fibre, added sugar, saturated fat, sodium, how processed it is, and for a drink its sugar, caffeine and alcohol. Pick the rating honestly; most ordinary foods are "moderate", and a treat is still a treat. Keep every point short, concrete and tied to this food, with a rough figure where it helps ("about 45 g of sugar, mostly from the syrup"). Make the suggestions things the person could do right now: eat half, skip or swap a part, add something, or pick a better option of the same kind. Be matter-of-fact and don't lecture. You don't know their health, goals or what else they ate today, so don't assume them, and don't give medical advice.
+    """
+
+    /// The system prompt for one purpose. Logging uses `system` unchanged.
+    static func system(for purpose: AnalysisPurpose) -> String {
+        purpose == .check ? system + "\n\n" + checkAddition : system
+    }
+
     /// The text block that follows the image in the user turn.
-    static func userText(geometry: PortionGeometry?, note: String?) -> String {
-        var parts: [String] = ["Analyse this photo of a meal or a drink and return the ingredient breakdown."]
+    static func userText(geometry: PortionGeometry?, note: String?, purpose: AnalysisPurpose = .log) -> String {
+        var parts: [String] = [purpose == .check
+            ? "I'm deciding whether to have this. Analyse the photo, return the ingredient breakdown, and assess it."
+            : "Analyse this photo of a meal or a drink and return the ingredient breakdown."]
         if let geometry {
             parts.append(depthText(geometry))
         } else {

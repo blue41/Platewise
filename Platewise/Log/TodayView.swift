@@ -15,6 +15,11 @@ struct TodayView: View {
     @AppStorage(VolumeUnit.settingKey) private var unitSetting = "auto"
     @State private var showDrinkSheet = false
     @State private var showCustomWater = false
+    /// What the photo being taken or picked is for. Set at every entry point.
+    @State private var capturePurpose = AnalysisPurpose.log
+    @State private var menuSource: MenuSource?
+    @State private var showMenuPicker = false
+    @State private var menuPickerItem: PhotosPickerItem?
     @State private var customWater = ""
     @Environment(\.scenePhase) private var scenePhase
     @State private var activity = DayActivity()
@@ -134,6 +139,16 @@ struct TodayView: View {
             }
             .navigationTitle(isToday ? "Today" : day.formatted(.dateTime.weekday(.wide).day().month()))
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button { menuSource = .camera } label: { Label("Point at a Menu", systemImage: "camera.viewfinder") }
+                        Button { showMenuPicker = true } label: { Label("Choose a Menu Photo", systemImage: "photo.on.rectangle") }
+                        Button { menuSource = .demo } label: { Label("Try a Demo Menu", systemImage: "sparkles") }
+                    } label: {
+                        Label("Menu Lens", systemImage: "menucard")
+                    }
+                    .accessibilityIdentifier("menuLensButton")
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button { shiftDay(-1) } label: { Image(systemName: "chevron.left") }
                         .accessibilityLabel("Previous day")
@@ -143,6 +158,19 @@ struct TodayView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { addButton }
+            .photosPicker(isPresented: $showMenuPicker, selection: $menuPickerItem, matching: .images)
+            .onChange(of: menuPickerItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                        menuSource = .photo(image)
+                    }
+                    menuPickerItem = nil
+                }
+            }
+        }
+        .fullScreenCover(item: $menuSource) { source in
+            MenuLensView(source: source)
         }
         .onAppear { hasKey = APIKeyStore.hasKey }
         // Left on Today overnight, the screen must not keep showing (and logging to) yesterday.
@@ -159,7 +187,7 @@ struct TodayView: View {
             // Present the analysis sheet only once the camera has fully gone.
             if let photo = capturedPhoto {
                 capturedPhoto = nil
-                draft = MealDraft(image: photo.image, geometry: photo.geometry, source: .camera)
+                draft = MealDraft(image: photo.image, geometry: photo.geometry, source: .camera, purpose: capturePurpose)
             }
         }) {
             CaptureView { photo in
@@ -172,14 +200,19 @@ struct TodayView: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                    draft = MealDraft(image: image, geometry: nil, source: .library)
+                    draft = MealDraft(image: image, geometry: nil, source: .library, purpose: capturePurpose)
                 }
                 pickerItem = nil
             }
         }
         .sheet(item: $draft) { draft in
             // Logged to the day on screen, which then stays on screen.
-            AnalysisView(draft: draft, day: day)
+            AnalysisView(
+                draft: draft,
+                day: day,
+                budgetKcal: HealthReader.budget(goal: calorieGoal, activeKcal: healthEnabled && addActiveToGoal ? activity.activeKcal : nil, addActive: true),
+                loggedKcal: dayMeals.counted.reduce(0) { $0 + $1.totals.kcal }
+            )
         }
         .sheet(isPresented: $showDrinkSheet) {
             DrinkLogView(day: day)
@@ -201,22 +234,52 @@ struct TodayView: View {
     }
 
     private var addButton: some View {
+        HStack(spacing: 10) {
+            checkButton
+            logButton
+        }
+        .padding(.bottom, 10)
+    }
+
+    /// Photo check: facts and a verdict to help decide, with nothing logged.
+    private var checkButton: some View {
         Menu {
-            Button { showCamera = true } label: { Label("Take Photo", systemImage: "camera") }
-            Button { showPicker = true } label: { Label("Choose from Library", systemImage: "photo.on.rectangle") }
+            Button { start(.check) { showCamera = true } } label: { Label("Take Photo", systemImage: "camera") }
+            Button { start(.check) { showPicker = true } } label: { Label("Choose from Library", systemImage: "photo.on.rectangle") }
+            Button { draft = DemoMeal.checkDraft } label: { Label("Try a Demo Check", systemImage: "sparkles") }
+        } label: {
+            Label("Check Food", systemImage: "text.magnifyingglass")
+                .font(.headline)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Color.accentColor.opacity(0.35), lineWidth: 1))
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+        }
+        .accessibilityIdentifier("checkFoodButton")
+    }
+
+    private func start(_ purpose: AnalysisPurpose, _ present: () -> Void) {
+        capturePurpose = purpose
+        present()
+    }
+
+    private var logButton: some View {
+        Menu {
+            Button { start(.log) { showCamera = true } } label: { Label("Take Photo", systemImage: "camera") }
+            Button { start(.log) { showPicker = true } } label: { Label("Choose from Library", systemImage: "photo.on.rectangle") }
             Button { draft = DemoMeal.draft } label: { Label("Try a Demo Meal", systemImage: "sparkles") }
             Button { draft = DemoDrink.draft } label: { Label("Try a Demo Drink", systemImage: "cup.and.saucer") }
             Button { showDrinkSheet = true } label: { Label("Log a Drink", systemImage: "drop") }
         } label: {
             Label("Log a Meal", systemImage: "camera.fill")
                 .font(.headline)
-                .padding(.horizontal, 26)
+                .padding(.horizontal, 20)
                 .padding(.vertical, 14)
                 .background(.tint, in: Capsule())
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
         }
-        .padding(.bottom, 10)
         .accessibilityIdentifier("logMealButton")
     }
 

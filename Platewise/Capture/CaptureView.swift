@@ -8,6 +8,8 @@ struct CaptureView: View {
     @StateObject private var camera = CameraController()
     @State private var isCapturing = false
     @State private var errorText: String?
+    /// The screen stays in portrait; the small controls turn so they read upright when the phone is on its side.
+    @State private var turn = HoldDirection.portrait
 
     var body: some View {
         ZStack {
@@ -38,11 +40,23 @@ struct CaptureView: View {
                     .background(.ultraThinMaterial, in: Circle())
             }
             .tint(.white)
+            .rotationEffect(.degrees(turn.screenRotationDegrees))
             .padding()
             .accessibilityLabel("Close camera")
         }
-        .onAppear { camera.start() }
-        .onDisappear { camera.stop() }
+        .onAppear {
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            camera.start()
+        }
+        .onDisappear {
+            camera.stop()
+            UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            if let turned = HoldDirection(device: UIDevice.current.orientation) {
+                withAnimation(.easeInOut(duration: 0.2)) { turn = turned }
+            }
+        }
         .statusBarHidden()
     }
 
@@ -61,6 +75,15 @@ struct CaptureView: View {
                 .foregroundStyle(camera.depthAvailable ? Color.green : Color.white)
             }
             .padding()
+            if turn != .portrait {
+                Label("Landscape photo", systemImage: "rectangle.landscape.rotate")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .rotationEffect(.degrees(turn.screenRotationDegrees))
+                    .padding(.top, 40)
+            }
 
             Spacer()
 
@@ -122,7 +145,7 @@ struct CaptureView: View {
     }
 }
 
-private struct CameraPreview: UIViewRepresentable {
+struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
     final class PreviewView: UIView {

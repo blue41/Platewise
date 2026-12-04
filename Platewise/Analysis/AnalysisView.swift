@@ -7,7 +7,13 @@ struct AnalysisView: View {
     let draft: MealDraft
     /// The day on screen when Log a Meal was tapped; the meal is logged to it.
     var day: Date = .now
+    /// The day's calorie budget and what is already logged, for a food check.
+    var budgetKcal: Double?
+    var loggedKcal: Double = 0
     var onSaved: () -> Void = {}
+
+    /// A food check shows a verdict and logs nothing unless asked.
+    private var isCheck: Bool { draft.purpose == .check }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -30,6 +36,8 @@ struct AnalysisView: View {
     @State private var keptEdits = 0
     @State private var lostEdits: [Ingredient] = []
     @State private var saveError: String?
+    /// The ingredients the verdict was given for; it goes stale when they change.
+    @State private var assessedItems: [Ingredient] = []
     @FocusState private var focusedItem: UUID?
     @FocusState private var noteFocused: Bool
 
@@ -47,7 +55,7 @@ struct AnalysisView: View {
                         HStack(spacing: 12) {
                             ProgressView().id(attempt)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Analysing your meal…").font(.headline)
+                                Text(isCheck ? "Checking this food…" : "Analysing your meal…").font(.headline)
                                 Text(draft.geometry == nil ? "Identifying ingredients and sizing portions from the photo." : "Identifying ingredients and sizing portions with LiDAR measurements.")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
@@ -75,14 +83,14 @@ struct AnalysisView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(draft.source == .demoDrink ? "Demo Drink" : draft.source == .demo ? "Demo Meal" : analysis.isDrinkOnly ? "New Drink" : "New Meal")
+            .navigationTitle(isCheck ? "Food Check" : draft.source == .demoDrink ? "Demo Drink" : draft.source == .demo ? "Demo Meal" : analysis.isDrinkOnly ? "New Drink" : "New Meal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(isCheck ? "Done" : "Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
+                    Button(isCheck ? "Log It" : "Save", action: save)
                         .disabled(phase != .ready || analysis.items.isEmpty)
                 }
             }
@@ -105,7 +113,7 @@ struct AnalysisView: View {
                 }
             }
         }
-        .interactiveDismissDisabled(phase == .ready)
+        .interactiveDismissDisabled(phase == .ready && !isCheck)
     }
 
     private var photo: some View {
@@ -140,8 +148,50 @@ struct AnalysisView: View {
             }
         }
 
+        if isCheck {
+            if let assessment = analysis.assessment {
+                Section {
+                    VerdictCard(assessment: assessment)
+                    if analysis.items != assessedItems {
+                        Label("You changed the amounts, so this verdict may no longer fit.", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                        Button("Check Again") { attempt += 1 }
+                    }
+                } footer: {
+                    Text("A general guide from a photo. It doesn't know your health or goals and is not medical advice.")
+                }
+            } else {
+                Section {
+                    Label("No verdict came back for this one. The nutrition facts below still apply.", systemImage: "info.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+
         Section {
             TotalsCard(totals: analysis.totals, grams: analysis.isDrinkOnly ? nil : analysis.totalGrams)
+        } header: {
+            if isCheck { Text("Nutrition facts") }
+        }
+
+        if isCheck, let budgetKcal {
+            Section {
+                DayFitRows(fit: DayFit(kcal: analysis.totals.kcal, budgetKcal: budgetKcal, loggedKcal: loggedKcal))
+            } header: {
+                Text("Against your day")
+            } footer: {
+                Text("Worked out on this iPhone from your goal and today's log. Nothing is logged unless you tap Log It.")
+            }
+        }
+
+        if isCheck, let suggestions = analysis.assessment?.suggestions, !suggestions.isEmpty {
+            Section("Suggestions") {
+                ForEach(suggestions, id: \.self) { suggestion in
+                    PointRow(text: suggestion, symbol: "lightbulb.fill", tint: .yellow)
+                }
+            }
         }
 
         if analysis.items.contains(where: { $0.drink != nil }) {
@@ -220,7 +270,7 @@ struct AnalysisView: View {
         phase = .analyzing
         do {
             let result = try await AnalyzerFactory.make(for: draft)
-                .analyze(image: draft.image, geometry: draft.geometry, note: note)
+                .analyze(image: draft.image, geometry: draft.geometry, note: note, purpose: draft.purpose)
             // Weights the user typed survive a re-analysis; the rest is replaced.
             let carried = WeightCarryOver(fresh: result.items, shown: analysis.items, original: baseline)
             baseline = result.items
@@ -228,6 +278,7 @@ struct AnalysisView: View {
             analysis.items = carried.items
             keptEdits = carried.kept
             lostEdits = carried.dropped
+            assessedItems = analysis.items
             phase = result.isFood ? .ready : .notFood(result.summary)
         } catch is CancellationError {
             return

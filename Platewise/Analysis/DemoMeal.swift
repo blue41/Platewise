@@ -5,9 +5,12 @@ import UIKit
 struct DemoMealAnalyzer: MealAnalyzer {
     var answer = DemoMeal.analysis
 
-    func analyze(image: UIImage, geometry: PortionGeometry?, note: String?) async throws -> MealAnalysis {
+    func analyze(image: UIImage, geometry: PortionGeometry?, note: String?, purpose: AnalysisPurpose) async throws -> MealAnalysis {
         try await Task.sleep(nanoseconds: 900_000_000)
-        return answer
+        var result = answer
+        // A verdict only comes back when one was asked for, as with the real analysis.
+        result.assessment = purpose == .check ? DemoMeal.assessment : nil
+        return result
     }
 }
 
@@ -94,6 +97,30 @@ enum DemoMeal {
     static var draft: MealDraft {
         MealDraft(image: image, geometry: geometry, source: .demo)
     }
+
+    /// The same plate, opened as a food check.
+    static var checkDraft: MealDraft {
+        MealDraft(image: image, geometry: geometry, source: .demo, purpose: .check)
+    }
+
+    /// The canned verdict for the demo plate.
+    static let assessment = HealthAssessment(
+        rating: .healthy,
+        headline: "A balanced plate: plenty of protein and healthy fats, with a moderate amount of rice.",
+        positives: [
+            "About 38 g of protein, mostly from the salmon",
+            "Omega-3 fats from the salmon and little saturated fat",
+            "Broccoli adds fibre, vitamin C and folate",
+        ],
+        concerns: [
+            "White rice is the main source of calories after the salmon and has little fibre",
+        ],
+        suggestions: [
+            "Swap half the rice for more broccoli to cut about 100 kcal and add fibre",
+            "Go easy on any extra sauce: soy sauce would add a lot of sodium",
+            "Brown rice instead of white would keep you full for longer",
+        ]
+    )
 
     static let analysis = MealAnalysis(
         dishName: "Salmon, rice and broccoli",

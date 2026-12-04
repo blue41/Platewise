@@ -74,6 +74,16 @@ struct AnalysisPayload: Decodable {
         }
     }
 
+    struct Assessment: Decodable {
+        let rating: String
+        let headline: String
+        let positives: [String]
+        let concerns: [String]
+        let suggestions: [String]
+    }
+
+    /// Only asked for, and only present, when checking a food.
+    let assessment: Assessment?
     let isFood: Bool
     let dishName: String
     let summary: String
@@ -86,14 +96,18 @@ struct AnalysisPayload: Decodable {
         case dishName = "dish_name"
         case summary, confidence
         case portionNotes = "portion_notes"
-        case items
+        case items, assessment
     }
 
     /// JSON Schema sent as `output_config.format.schema`. Structured outputs need
     /// every object closed (`additionalProperties: false`) with all keys required,
     /// and do not accept numeric range constraints, so ranges are enforced in
     /// `toAnalysis()` instead.
-    static var jsonSchema: [String: Any] {
+    static var jsonSchema: [String: Any] { jsonSchema(for: .log) }
+
+    /// The schema for one purpose. Checking a food adds the `assessment` object;
+    /// logging asks for exactly what it always has.
+    static func jsonSchema(for purpose: AnalysisPurpose) -> [String: Any] {
         let level: [String: Any] = ["type": "string", "enum": ["low", "medium", "high"]]
         func number(_ description: String) -> [String: Any] {
             ["type": "number", "description": description]
@@ -156,19 +170,40 @@ struct AnalysisPayload: Decodable {
             "required": ["name", "grams", "drink_kind", "visibility", "confidence", "note", "per_100g"],
             "additionalProperties": false,
         ]
-        return [
+        func points(_ description: String) -> [String: Any] {
+            ["type": "array", "items": ["type": "string"], "description": description]
+        }
+        let assessment: [String: Any] = [
             "type": "object",
+            "description": "A verdict on this food as an everyday choice, to help the person decide whether to eat it.",
             "properties": [
-                "is_food": ["type": "boolean", "description": "False when the photo does not show food or drink."],
-                "dish_name": ["type": "string", "description": "Short name for the meal or drink, e.g. \"Salmon rice bowl\" or \"Iced latte\"."],
-                "summary": ["type": "string", "description": "One sentence describing what is on the plate or in the glass."],
-                "confidence": level,
-                "portion_notes": ["type": "string", "description": "How the portions were sized and what would most change the estimate."],
-                "items": ["type": "array", "items": item],
+                "rating": [
+                    "type": "string",
+                    "enum": HealthRating.allCases.map(\.payloadName),
+                    "description": "\"healthy\": a good everyday choice. \"moderate\": fine in a sensible portion or now and then. \"less_healthy\": best kept occasional.",
+                ],
+                "headline": ["type": "string", "description": "One plain sentence giving the verdict and its main reason."],
+                "positives": points("Up to three short points on what is good about it nutritionally. Empty if nothing stands out."),
+                "concerns": points("Up to three short points on what to watch, each naming the nutrient or ingredient and roughly how much. Empty if nothing stands out."),
+                "suggestions": points("Two or three practical suggestions for this situation: a smaller portion, something to leave or swap, something to add, or a better choice of the same kind."),
             ],
-            "required": ["is_food", "dish_name", "summary", "confidence", "portion_notes", "items"],
+            "required": ["rating", "headline", "positives", "concerns", "suggestions"],
             "additionalProperties": false,
         ]
+        var properties: [String: Any] = [
+            "is_food": ["type": "boolean", "description": "False when the photo does not show food or drink."],
+            "dish_name": ["type": "string", "description": "Short name for the meal or drink, e.g. \"Salmon rice bowl\" or \"Iced latte\"."],
+            "summary": ["type": "string", "description": "One sentence describing what is on the plate or in the glass."],
+            "confidence": level,
+            "portion_notes": ["type": "string", "description": "How the portions were sized and what would most change the estimate."],
+            "items": ["type": "array", "items": item],
+        ]
+        var required = ["is_food", "dish_name", "summary", "confidence", "portion_notes", "items"]
+        if purpose == .check {
+            properties["assessment"] = assessment
+            required.append("assessment")
+        }
+        return ["type": "object", "properties": properties, "required": required, "additionalProperties": false]
     }
 
     /// Converts to the app model, dropping unusable rows and clamping values to
@@ -229,7 +264,10 @@ struct AnalysisPayload: Decodable {
             summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
             confidence: Confidence(rawValue: confidence) ?? .medium,
             portionNotes: portionNotes.trimmingCharacters(in: .whitespacesAndNewlines),
-            items: isFood ? ingredients : []
+            items: isFood ? ingredients : [],
+            assessment: isFood ? assessment.map {
+                HealthAssessment(rating: HealthRating(payloadName: $0.rating), headline: $0.headline, positives: $0.positives, concerns: $0.concerns, suggestions: $0.suggestions)
+            } : nil
         )
     }
 

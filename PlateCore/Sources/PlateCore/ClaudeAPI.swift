@@ -74,19 +74,20 @@ enum ClaudeAPI {
         imageJPEG: Data,
         geometry: PortionGeometry?,
         note: String?,
-        useFallbacks: Bool
+        useFallbacks: Bool,
+        purpose: AnalysisPurpose = .log
     ) -> [String: Any] {
         var body: [String: Any] = [
             "model": model.id,
             "max_tokens": maxTokens,
-            "system": Prompts.system,
+            "system": Prompts.system(for: purpose),
             "output_config": [
                 // Effort is the only depth control on current models; set it
                 // explicitly because the default differs between them.
                 "effort": "medium",
                 "format": [
                     "type": "json_schema",
-                    "schema": AnalysisPayload.jsonSchema,
+                    "schema": AnalysisPayload.jsonSchema(for: purpose),
                 ],
             ],
             "messages": [
@@ -103,7 +104,7 @@ enum ClaudeAPI {
                         ],
                         [
                             "type": "text",
-                            "text": Prompts.userText(geometry: geometry, note: note),
+                            "text": Prompts.userText(geometry: geometry, note: note, purpose: purpose),
                         ],
                     ],
                 ],
@@ -165,6 +166,11 @@ enum ClaudeAPI {
     }
 
     static func parseResponse(status: Int, data: Data, requestID: String? = nil) throws -> MealAnalysis {
+        try AnalysisPayload.decode(modelText: responseText(status: status, data: data, requestID: requestID))
+    }
+
+    /// The answer text of a response, after checking for an error, a refusal or a cut-off answer.
+    static func responseText(status: Int, data: Data, requestID: String? = nil) throws -> String {
         guard status == 200 else {
             if let envelope = try? JSONDecoder().decode(ErrorResponse.self, from: data) {
                 throw ClaudeError.api(
@@ -190,7 +196,7 @@ enum ClaudeAPI {
         guard let text = message.content.last(where: { $0.type == "text" })?.text else {
             throw ClaudeError.malformedResponse("The response had no text.")
         }
-        return try AnalysisPayload.decode(modelText: text)
+        return text
     }
 }
 
@@ -215,14 +221,28 @@ struct ClaudeNutritionClient {
     /// Injected so tests do not wait on real backoff.
     var sleep: (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
 
-    func analyze(imageJPEG: Data, geometry: PortionGeometry?, note: String?) async throws -> MealAnalysis {
+    func analyze(imageJPEG: Data, geometry: PortionGeometry?, note: String?, purpose: AnalysisPurpose = .log) async throws -> MealAnalysis {
+        let text = try await send(allowFallbacks: true) { useFallbacks in
+            ClaudeAPI.requestBody(model: model, imageJPEG: imageJPEG, geometry: geometry, note: note, useFallbacks: useFallbacks, purpose: purpose)
+        }
+        return try AnalysisPayload.decode(modelText: text)
+    }
+
+    /// Works out which recognised menu lines are dishes. Sends the text only.
+    func readMenu(lines: [String]) async throws -> [MenuDish] {
+        let text = try await send(allowFallbacks: false) { _ in MenuReading.requestBody(model: model, lines: lines) }
+        return try MenuReading.decode(modelText: text, lines: lines)
+    }
+
+    /// Sends a request with the shared retry rules and returns the answer text.
+    private func send(allowFallbacks: Bool, body makeBody: (Bool) -> [String: Any]) async throws -> String {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw ClaudeError.missingAPIKey }
 
-        var useFallbacks = model.supportsServerFallback
+        var useFallbacks = allowFallbacks && model.supportsServerFallback
         var retriesLeft = 2
         while true {
-            let body = ClaudeAPI.requestBody(model: model, imageJPEG: imageJPEG, geometry: geometry, note: note, useFallbacks: useFallbacks)
+            let body = makeBody(useFallbacks)
             let request = try ClaudeAPI.urlRequest(apiKey: key, body: body)
             let data: Data
             let response: HTTPURLResponse
@@ -232,7 +252,7 @@ struct ClaudeNutritionClient {
                 throw ClaudeError.network(error.localizedDescription)
             }
             do {
-                return try ClaudeAPI.parseResponse(
+                return try ClaudeAPI.responseText(
                     status: response.statusCode,
                     data: data,
                     requestID: response.value(forHTTPHeaderField: "request-id")

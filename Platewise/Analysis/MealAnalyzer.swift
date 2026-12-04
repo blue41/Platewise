@@ -13,22 +13,24 @@ struct MealDraft: Identifiable {
     let image: UIImage
     let geometry: PortionGeometry?
     let source: Source
+    /// `.check` opens the result as a food check: a verdict first, and nothing logged unless asked.
+    var purpose = AnalysisPurpose.log
 }
 
 protocol MealAnalyzer {
-    func analyze(image: UIImage, geometry: PortionGeometry?, note: String?) async throws -> MealAnalysis
+    func analyze(image: UIImage, geometry: PortionGeometry?, note: String?, purpose: AnalysisPurpose) async throws -> MealAnalysis
 }
 
 /// Sends the photo to Claude with the key and model chosen in Settings.
 struct ClaudeMealAnalyzer: MealAnalyzer {
-    func analyze(image: UIImage, geometry: PortionGeometry?, note: String?) async throws -> MealAnalysis {
+    func analyze(image: UIImage, geometry: PortionGeometry?, note: String?, purpose: AnalysisPurpose) async throws -> MealAnalysis {
         guard let key = APIKeyStore.load() else { throw ClaudeError.missingAPIKey }
         guard let jpeg = image.jpegData(maxLongEdge: CGFloat(ClaudeAPI.maxImageLongEdge), quality: 0.8) else {
             throw ClaudeError.malformedResponse("The photo could not be prepared for upload.")
         }
         let modelID = UserDefaults.standard.string(forKey: "modelID") ?? ClaudeModel.default.id
         let client = ClaudeNutritionClient(apiKey: key, model: .named(modelID))
-        return try await client.analyze(imageJPEG: jpeg, geometry: geometry, note: note)
+        return try await client.analyze(imageJPEG: jpeg, geometry: geometry, note: note, purpose: purpose)
     }
 }
 

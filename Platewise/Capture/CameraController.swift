@@ -33,6 +33,8 @@ final class CameraController: NSObject, ObservableObject {
     private let output = AVCapturePhotoOutput()
     private var isConfigured = false
     private var pending: CheckedContinuation<CapturedPhoto, Error>?
+    /// Says how the phone is held, so a photo taken on its side comes out level.
+    private var rotation: AVCaptureDevice.RotationCoordinator?
 
     func start() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -66,6 +68,12 @@ final class CameraController: NSObject, ObservableObject {
                 if self.output.isDepthDataDeliveryEnabled {
                     settings.isDepthDataDeliveryEnabled = true
                     settings.embedsDepthDataInPhoto = false
+                }
+                // Portrait or either landscape: tag the photo the way the phone is held right now.
+                if let angle = self.rotation?.videoRotationAngleForHorizonLevelCapture,
+                   let connection = self.output.connection(with: .video),
+                   connection.isVideoRotationAngleSupported(angle) {
+                    connection.videoRotationAngle = angle
                 }
                 self.output.capturePhoto(with: settings, delegate: self)
             }
@@ -114,7 +122,8 @@ final class CameraController: NSObject, ObservableObject {
                 depth = true
             }
         }
-        // The UI is portrait only, so tag photos as upright portrait.
+        rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+        // Portrait until the first photo says otherwise; the screen itself stays in portrait.
         if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
             connection.videoRotationAngle = 90
         }

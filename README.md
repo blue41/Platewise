@@ -91,6 +91,86 @@ Built and unit-tested, but **not yet run for real**:
 `PlateCore` holds everything that does not need UIKit and is compiled straight
 into the app target. It is also a Swift package so its tests run on the Mac.
 
+## Menu Lens
+
+**Menu Lens** (the menu-card button at the top left of Today) shows what the
+dishes on a menu look like. Point the camera at a menu, tap **Read Menu**, then
+hover the viewfinder over a dish: a card appears over that line with a photo,
+the dish name and one sentence on what it is. Tap the card for a larger photo
+and its credit. **Choose a Menu Photo** does the same on a picture of a menu
+(touch a dish instead of hovering), and **Try a Demo Menu** uses a drawn sample.
+
+How it works:
+
+1. **Text recognition on the phone** (Apple's Vision framework) finds the lines
+   of text and where they are. The camera reads the text about twice a second.
+2. **One Claude request per menu**, on **Read Menu**: the recognised lines are
+   sent as text (the picture is not sent) and Claude returns which lines are
+   dishes, a one-sentence description of each, and a Wikipedia title to look
+   up. Nothing is sent while you are only pointing.
+3. **Photos from Wikipedia.** The dish's article photo is fetched from
+   Wikipedia / Wikimedia Commons. No key is needed; the dish name is what is
+   sent. A hit is only used when Wikipedia describes it as food and it has a
+   photo, so some dishes (house specials especially) show "No photo". The
+   photo is a typical one for that kind of dish, not the restaurant's own, and
+   the larger view shows the photographer, licence and a link to the source.
+4. **Dishes are anchored with ARKit.** With the live camera, ARKit world
+   tracking follows the phone's position in the room. When a dish's text is
+   found, a ray is cast from it onto the real surface (the menu on the table
+   or wall) and an ARKit anchor is placed there, so its highlight and card
+   stay on that spot as the phone moves, even when the text is too blurred or
+   too far away to read. The status line says how many dishes are pinned.
+   - Until a surface is found under a line, its highlight follows the text.
+   - The text is still read about once a second after pinning. If a dish's
+     text turns up more than 3 cm from its pin (the menu was picked up or
+     slid along), the pin is moved.
+   - Menu photos, the demo, and devices without ARKit world tracking follow
+     the text only; there is nothing to anchor to in a still picture.
+
+Photos are kept in memory only while Menu Lens is open. Nothing is logged.
+
+## Holding the phone sideways
+
+Every camera in the app works with the phone held upright or on either side.
+The screen itself stays in portrait, as the built-in Camera app does; what
+changes is how the picture is read.
+
+- **Meal and Check Food photos** are tagged level with how the phone is held
+  when the shutter is pressed, so a sideways shot comes out as a landscape
+  photo. The LiDAR height grid is turned to match the photo, so the height map
+  and the measurements sent with it still line up. A "Landscape photo" label
+  shows while the phone is on its side.
+- **Menu Lens** reads text the right way up for the way the phone is held, and
+  turns the dish card to face you. A phone lying flat over a menu on a table
+  cannot tell which way it is turned, so when a direction finds no text for two
+  readings in a row the next direction is tried.
+- Photos chosen from the library keep whatever orientation they were taken in.
+
+## Check Food (photo check mode)
+
+**Check Food** on the Today screen is for deciding, not logging. Photograph a
+food (or pick a photo) and the result opens as a Food Check:
+
+- **A verdict:** Healthy choice, Fine in moderation, or Best kept occasional,
+  with one sentence of reasoning, what is good about it and what to watch.
+- **Nutrition facts:** the same breakdown as a logged meal, with every amount
+  still editable. Change an amount and the verdict is marked as possibly out
+  of date, with **Check Again** to redo it.
+- **Against your day:** the food's calories as a share of your day, what you
+  have left now, and what you would have left after it. This is worked out on
+  the phone from your goal and today's log; none of it is sent with the photo.
+- **Suggestions:** two or three practical options, such as a smaller portion,
+  a swap or something to add.
+
+Nothing is logged by checking. **Done** closes it; **Log It** saves it to the
+day on screen like any other meal (the verdict itself is not stored).
+
+The check uses the same Claude request as logging, plus one paragraph of
+instructions and an `assessment` object in the answer schema. The logging
+request is unchanged. The verdict is a general guide from a photo: it does not
+know your health or goals and is not medical advice. **Try a Demo Check** shows
+the flow offline with a canned verdict.
+
 ## Water and drinks
 
 The Today screen has a water card: progress against a daily goal, quick-add
@@ -197,7 +277,7 @@ sleep to late meals or caffeine.
 cd PlateCore && swift test
 ```
 
-runs 55 tests on the Mac: nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), decoding and clamping of the model's
+runs 85 tests on the Mac: Menu Lens (reading a menu's lines, finding dishes again, photo picking, anchoring geometry, reading sideways), food-check verdicts and the check request, nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), decoding and clamping of the model's
 answer, request shape and headers, response and error parsing, retry
 behaviour, and the depth geometry against synthetic scenes (a box on a table,
 tilted camera, sensor noise, missing depth).
@@ -206,9 +286,10 @@ tilted camera, sensor noise, missing depth).
 xcodebuild -project Platewise.xcodeproj -scheme Platewise -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
-runs the app's own 30 tests on the simulator, including how a meal is turned
+runs the app's own 39 tests on the simulator, including how a meal is turned
 into Apple Health samples, how a failed save is reported, which day a meal is
-logged to, and logging water and drinks against an in-memory store.
+logged to, and logging water and drinks against an in-memory store, and Menu Lens reading
+the sample menu with on-device text recognition.
 
 ## Limits worth knowing
 

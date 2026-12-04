@@ -86,6 +86,7 @@ struct SettingsView: View {
 
             Section {
                 Label("Photos you analyse, any LiDAR measurements and any note you add are sent to Anthropic's API. Your meal log and anything read from Apple Health stay on this iPhone, apart from the meals you save to Health.", systemImage: "lock.shield")
+                Label("Menu Lens reads a menu's text on this iPhone and sends that text, not the picture, to Anthropic to find the dishes. Dish names are then looked up on Wikipedia for photos.", systemImage: "menucard")
                 Label("Nutrition figures are estimates made from a photo. They are not medical advice.", systemImage: "info.circle")
             } header: {
                 Text("About")
