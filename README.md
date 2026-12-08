@@ -13,6 +13,10 @@ distances and heights instead of guessed from the picture.
 The screenshots use the built-in demo meal (a drawn plate with canned numbers),
 not a real photo or a real Claude answer.
 
+## Web app
+
+There is also a web version with the same features in [`web/`](web/README.md): React and TypeScript, no server, the log kept in the browser. See its README for how LiDAR, Apple Health and Menu Lens work in a browser.
+
 ## Running it
 
 Open `Platewise.xcodeproj` in Xcode 16 and run the `Platewise` scheme. iOS 17 or later.
