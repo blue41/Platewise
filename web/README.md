@@ -26,10 +26,11 @@ canned answer, like the iOS `-demoAnalyzer` flag.
 | iOS | Web |
 | --- | --- |
 | Camera capture | The phone's camera through the file picker (`capture`), or a live camera view on a computer. |
-| LiDAR portion sizing | **Android, Chrome with ARCore depth:** *Take Photo with Depth* uses WebXR depth sensing and raw camera access. The depth map goes through a straight port of `DepthGeometry.swift` (`src/core/depth.ts`), so Claude gets the same measurements and the height map shows on the photo. **Everywhere else:** mark a scale reference (bank card, coin, plate size or any object) and tap it on the photo; Claude sizes portions against it. |
+| LiDAR portion sizing | **iPhone:** *Take Photo with LiDAR* opens the Platewise iOS app (`platewise://capture`), which takes the photo with LiDAR, measures it with its own code, and opens the page again in Safari with the photo and measurements after `#lidar=`. The analysis then runs in the web app as usual. **Android, Chrome with ARCore depth:** *Take Photo with Depth* uses WebXR depth sensing and raw camera access. The depth map goes through a straight port of `DepthGeometry.swift` (`src/core/depth.ts`), so Claude gets the same measurements and the height map shows on the photo. **Everywhere else:** mark a scale reference (bank card, coin, plate size or any object) and tap it on the photo; Claude sizes portions against it. |
 | Apple Health | Two iOS Shortcuts carry data between Safari and Health (setup steps are in Settings). *Platewise Save* writes each entry's 23 nutrients with Log Health Sample; *Platewise Health* reads active and resting energy, steps, workouts, sleep, weight, body fat and glucose and opens the app with them after the `#`, which is never sent to a server. |
 | Menu Lens (Vision + ARKit) | Text recognition runs in the browser (Tesseract.js, served from this site), about once a second on the live camera, or once on a photo. Only the text goes to Claude. Dish photos come from Wikipedia as on iOS. |
 | SwiftData log | IndexedDB, with Export and Restore Backup in Settings. |
+| Home Screen app | Add to Home Screen from Safari's share menu: it opens full screen with its own icon. |
 | Keychain | Browser storage (localStorage). |
 
 `src/core` is a port of `PlateCore`: the same prompts (word for word), JSON
@@ -37,6 +38,15 @@ schema, clamping, retry and fallback rules, drinks maths, food-check verdicts,
 menu matching and depth geometry. Its tests are in `src/core/__tests__`.
 
 ## Limits worth knowing
+
+- **The LiDAR handoff is not checked on a phone yet.** The web side was tested
+  with a made-up handoff; the iOS side (`Platewise/Capture/WebHandoff.swift`
+  and the `platewise` URL scheme in `Config/Platewise-Info.plist`) has not been
+  built yet. It needs the iOS app installed, and returns to Safari, not to a
+  Home Screen copy of the web app, because iPhone gives Home Screen web apps
+  their own storage. The photo travels in the address (about 200 KB).
+- **Without LiDAR**, your usual plate size is remembered and pre-filled, and
+  Claude is told to use any bank card or coin it can see.
 
 - **Depth on the web is not checked on a phone yet.** It follows the WebXR
   Depth Sensing and Raw Camera Access specs and is tested only through the

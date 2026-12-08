@@ -6,6 +6,7 @@ import { allMeals, type Meal, replaceAll } from '../store/db';
 import { clearHealthData, HEALTH_FIELDS, importHealthData, queueAll, READ_SHORTCUT, returnUrl, SAVE_SHORTCUT, useHealth } from '../store/health';
 import { updateSettings, useSettings } from '../store/settings';
 import { useDepthSupport } from './DepthCapture';
+import { isIPhone } from '../lib/lidarHandoff';
 import { Row, Section } from './components';
 
 function Stepper({ label, value, onChange }: { label: string; value: string; onChange: (up: boolean) => void }) {
@@ -76,9 +77,34 @@ export function SettingsView({ meals }: { meals: Meal[] }) {
             {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         </label>
+        <label className="row number-row">
+          <span className="row-label">
+            Usual plate size
+            <span className="muted small block">Pre-fills the plate scale reference. Measure rim to rim.</span>
+          </span>
+          <span className="row-value">
+            <input
+              type="number"
+              inputMode="decimal"
+              min={5}
+              max={60}
+              step={0.5}
+              aria-label="Usual plate size in centimetres"
+              placeholder="27"
+              value={s.plateCm || ''}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                updateSettings({ plateCm: v >= 5 && v <= 60 ? v : 0 });
+              }}
+            />{' '}
+            <span className="muted">cm</span>
+          </span>
+        </label>
         <Toggle label="Use depth sensing when available" checked={s.useDepth} onChange={(v) => updateSettings({ useDepth: v })} />
         <p className="muted small">
-          {depthSupported
+          {isIPhone()
+            ? 'On iPhone, Take Photo with LiDAR opens the Platewise app to take the photo with its LiDAR sensor (iPhone 12 Pro or later), then comes back here to Safari with the measurements.'
+            : depthSupported
             ? 'This browser offers AR. On phones with ARCore depth, Take Photo with Depth measures the plate the way LiDAR does on iPhone.'
             : "This browser has no AR depth sensing. Portions are sized from the photo, or from a scale reference you add (a bank card, a coin or a plate's size)."}
         </p>

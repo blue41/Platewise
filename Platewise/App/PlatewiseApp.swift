@@ -13,6 +13,8 @@ struct PlatewiseApp: App {
 
 struct RootView: View {
     @State private var tab = Tab.today
+    /// Set when the web app asks for a LiDAR photo.
+    @State private var webCapture: WebCaptureRequest?
 
     enum Tab { case today, trends, settings }
 
@@ -29,6 +31,12 @@ struct RootView: View {
                 .tag(Tab.settings)
         }
         .task { await HealthSync.shared.refreshAccessIfEnabled() }
+        .onOpenURL { url in
+            if let request = WebCaptureRequest(url: url) { webCapture = request }
+        }
+        .fullScreenCover(item: $webCapture) { request in
+            WebCaptureView(request: request)
+        }
         .alert("Couldn't Save", isPresented: saveFailed) {
             Button("OK", role: .cancel) {}
         } message: {

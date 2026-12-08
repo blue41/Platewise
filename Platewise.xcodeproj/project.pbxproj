@@ -262,6 +262,7 @@
 				DEVELOPMENT_TEAM = 43JZ54YQNX;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Platewise-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Platewise;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Platewise uses the camera to photograph your meal and to read menus, and the LiDAR sensor to measure portion sizes.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Platewise reads your activity, workouts, weight, sleep and blood glucose to show them next to your meals. They stay on this iPhone.";
@@ -293,6 +294,7 @@
 				DEVELOPMENT_TEAM = 43JZ54YQNX;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Platewise-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Platewise;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Platewise uses the camera to photograph your meal and to read menus, and the LiDAR sensor to measure portion sizes.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "Platewise reads your activity, workouts, weight, sleep and blood glucose to show them next to your meals. They stay on this iPhone.";
