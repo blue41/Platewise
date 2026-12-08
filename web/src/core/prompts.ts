@@ -52,7 +52,7 @@ export function referenceText(m: MarkedReference): string {
 export function userText(
   note: string | undefined,
   purpose: AnalysisPurpose = 'log',
-  extras: { geometry?: PortionGeometry; reference?: MarkedReference } = {},
+  extras: { geometry?: PortionGeometry; reference?: MarkedReference; lookForReference?: boolean } = {},
 ): string {
   const parts = [
     purpose === 'check'
@@ -65,6 +65,9 @@ export function userText(
     parts.push('No depth measurements are available for this photo.');
   } else {
     parts.push('No depth measurements are available for this photo, so size portions from visual cues alone.');
+    if (extras.lookForReference) {
+      parts.push('If a bank card (85.6 × 54 mm) or a coin is in the photo, use its known size as the main scale reference.');
+    }
   }
   if (extras.reference) parts.push(referenceText(extras.reference));
   const trimmed = note?.trim() ?? '';

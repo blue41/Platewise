@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_MODEL } from '../core/claude';
 import { WaterGoal } from '../core/drinks';
+import type { ScaleReference } from '../core/prompts';
 
 export interface Settings {
   apiKey: string;
@@ -16,6 +17,10 @@ export interface Settings {
   addActiveToGoal: boolean;
   /** Use this browser's depth sensing (WebXR) for portion sizing when it is offered. */
   useDepth: boolean;
+  /** Your usual dinner plate, in cm across. 0 when not set. Pre-fills the Plate size reference. */
+  plateCm: number;
+  /** The scale reference used last, pre-filled on the next photo so it is set once. */
+  lastReference?: ScaleReference;
 }
 
 const DEFAULTS: Settings = {
@@ -29,6 +34,7 @@ const DEFAULTS: Settings = {
   healthAutoSend: false,
   addActiveToGoal: true,
   useDepth: true,
+  plateCm: 0,
 };
 
 const KEY = 'platewise.settings';

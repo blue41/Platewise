@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { allMeals, type Meal, subscribe } from './store/db';
 import { cancelSend, confirmSent, importHealthData } from './store/health';
 import { setFailureListener } from './lib/logging';
+import { type LidarHandoff, takeHandoff } from './lib/lidarHandoff';
 import { MenuLens, type MenuSource } from './ui/MenuLens';
 import { SettingsView } from './ui/SettingsView';
 import { TodayView } from './ui/TodayView';
@@ -25,6 +26,7 @@ export function App() {
   const [menu, setMenu] = useState<MenuSource>();
   const [alert, setAlert] = useState<{ title: string; message: string }>();
   const [toast, setToast] = useState<string>();
+  const [handoff, setHandoff] = useState<LidarHandoff>();
 
   useEffect(() => setFailureListener((message) => setAlert({ title: "Couldn't Save", message })), []);
 
@@ -33,6 +35,18 @@ export function App() {
     const handle = async () => {
       const hash = location.hash.slice(1);
       if (!hash) return;
+      if (hash.startsWith('lidar=')) {
+        try {
+          const h = takeHandoff();
+          if (h) {
+            setTab('today');
+            setHandoff(h);
+          }
+        } catch (e) {
+          setAlert({ title: "Couldn't Open the LiDAR Photo", message: `The Platewise app sent something this page couldn't read: ${(e as Error).message}` });
+        }
+        return;
+      }
       history.replaceState(null, '', location.pathname + location.search);
       if (hash === 'health-sent') {
         confirmSent(await allMeals());
@@ -62,7 +76,7 @@ export function App() {
   return (
     <div className="app">
       <main>
-        {tab === 'today' && <TodayView meals={meals} openSettings={() => setTab('settings')} openMenu={setMenu} />}
+        {tab === 'today' && <TodayView meals={meals} openSettings={() => setTab('settings')} openMenu={setMenu} handoff={handoff} clearHandoff={() => setHandoff(undefined)} />}
         {tab === 'trends' && <TrendsView meals={meals} />}
         {tab === 'settings' && <SettingsView meals={meals} />}
       </main>

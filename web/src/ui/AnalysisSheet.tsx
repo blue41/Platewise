@@ -9,6 +9,7 @@ import { analyze, forceDemo, isDemo, type MealDraft } from '../lib/analyzer';
 import { downscale } from '../lib/image';
 import { mealFromAnalysis, saveEntry } from '../lib/logging';
 import { sameDay } from '../store/db';
+import { getSettings, updateSettings } from '../store/settings';
 import {
   ConfidenceTag, DayFitRows, depthLabel, DepthSummary, DrinkFacts, HeightMapOverlay, IngredientRow, MoreNutrients, Point,
   Row, Section, Sheet, Tag, TotalsCard, VerdictCard,
@@ -42,7 +43,12 @@ export function AnalysisSheet(props: {
   const [phase, setPhase] = useState<Phase>(draft.geometry || isDemo(draft) || forceDemo() ? { kind: 'analyzing' } : { kind: 'prepare' });
   const [analysis, setAnalysis] = useState<MealAnalysis>(emptyAnalysis);
   const [note, setNote] = useState('');
-  const [reference, setReference] = useState<MarkedReference>();
+  // The last reference is pre-filled: most people photograph the same plates.
+  const [reference, setReference] = useState<MarkedReference | undefined>(() => {
+    const last = getSettings().lastReference;
+    if (!last || draft.geometry || isDemo(draft)) return undefined;
+    return { reference: last.kind === 'plate' ? { kind: 'plate', diameterCm: getSettings().plateCm || last.diameterCm } : last };
+  });
   const [attempt, setAttempt] = useState(phase.kind === 'analyzing' ? 1 : 0);
   const [showHeightMap, setShowHeightMap] = useState(false);
   const baseline = useRef<Ingredient[]>([]);
@@ -160,7 +166,14 @@ export function AnalysisSheet(props: {
             <ScaleReferencePicker value={reference} onChange={setReference} />
           </Section>
           <div className="pad">
-            <button className="primary wide" onClick={rerun} data-testid="analyse">
+            <button
+              className="primary wide"
+              data-testid="analyse"
+              onClick={() => {
+                updateSettings({ lastReference: reference?.reference });
+                rerun();
+              }}
+            >
               {isCheck ? 'Check This Food' : 'Analyse Photo'}
             </button>
           </div>

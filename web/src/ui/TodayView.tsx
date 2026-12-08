@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRINK_ICON, resolveUnit, standardDrinksText, Volume, WaterGoal } from '../core/drinks';
 import type { AnalysisPurpose } from '../core/foodCheck';
 import { newId, short, sum, totals, whole } from '../core/nutrition';
 import { forceDemo, type MealDraft } from '../lib/analyzer';
 import { demoDrinkImage, demoMealImage, DEMO_GEOMETRY } from '../lib/demo';
 import { fileToDataUrl } from '../lib/image';
+import { captureUrl, isIPhone, isStandalone, type LidarHandoff } from '../lib/lidarHandoff';
 import { logWater, removeEntry } from '../lib/logging';
 import { addDays, counted, type Meal, mealTotals, sameDay, startOfDay } from '../store/db';
 import { activityFor, budget, useHealth } from '../store/health';
@@ -20,7 +21,13 @@ import type { MenuSource } from './MenuLens';
 
 const coarsePointer = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
-export function TodayView({ meals, openSettings, openMenu }: { meals: Meal[]; openSettings: () => void; openMenu: (s: MenuSource) => void }) {
+export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff }: {
+  meals: Meal[];
+  openSettings: () => void;
+  openMenu: (s: MenuSource) => void;
+  handoff?: LidarHandoff;
+  clearHandoff: () => void;
+}) {
   const settings = useSettings();
   useHealth();
   const [day, setDay] = useState(() => startOfDay(new Date()));
@@ -35,6 +42,30 @@ export function TodayView({ meals, openSettings, openMenu }: { meals: Meal[]; op
   const cameraInput = useRef<HTMLInputElement>(null);
   const menuInput = useRef<HTMLInputElement>(null);
   const depthSupported = useDepthSupport();
+  const [handoffNote, setHandoffNote] = useState<string>();
+
+  // A LiDAR photo coming back from the Platewise iOS app opens like any other photo, on the day it was asked for.
+  useEffect(() => {
+    if (!handoff) return;
+    const target = handoff.day && handoff.day <= new Date() ? startOfDay(handoff.day) : startOfDay(new Date());
+    setDay(target);
+    setDraft({ id: newId(), image: handoff.image, source: 'depth', purpose: handoff.purpose, geometry: handoff.geometry });
+    clearHandoff();
+  }, [handoff, clearHandoff]);
+
+  const lidarPhoto = (p: AnalysisPurpose) => {
+    if (isStandalone()) {
+      setHandoffNote('LiDAR photos come back to Safari, and iPhone keeps Home Screen apps separate from Safari. Open Platewise in Safari to use them.');
+      return;
+    }
+    location.href = captureUrl(p, day);
+    // If the app opened, this page is hidden by now.
+    setTimeout(() => {
+      if (document.visibilityState === 'visible') {
+        setHandoffNote("Couldn't open the Platewise app. LiDAR photos need the Platewise iPhone app, on an iPhone 12 Pro or later.");
+      }
+    }, 1800);
+  };
 
   const isToday = sameDay(day, new Date());
   const dayMeals = useMemo(() => meals.filter((m) => sameDay(m.date, day)), [meals, day]);
@@ -69,7 +100,8 @@ export function TodayView({ meals, openSettings, openMenu }: { meals: Meal[]; op
 
   const photoActions = (p: AnalysisPurpose) => [
     { label: 'Take Photo', icon: '📷', onSelect: () => takePhoto(p) },
-    ...(depthSupported && settings.useDepth ? [{ label: 'Take Photo with Depth', icon: '📐', onSelect: () => setDepthCapture(p) }] : []),
+    ...(isIPhone() && settings.useDepth ? [{ label: 'Take Photo with LiDAR', icon: '📐', onSelect: () => lidarPhoto(p) }] : []),
+    ...(!isIPhone() && depthSupported && settings.useDepth ? [{ label: 'Take Photo with Depth', icon: '📐', onSelect: () => setDepthCapture(p) }] : []),
     { label: 'Choose from Library', icon: '🖼️', onSelect: () => choosePhoto(p) },
   ];
 
@@ -262,6 +294,15 @@ export function TodayView({ meals, openSettings, openMenu }: { meals: Meal[]; op
       )}
       {detail && <MealDetail meal={meals.find((m) => m.id === detail.id) ?? detail} onClose={() => setDetail(undefined)} />}
       {drinkSheet && <DrinkSheet day={day} onClose={() => setDrinkSheet(false)} />}
+      {handoffNote && (
+        <div className="alert" role="alertdialog">
+          <div className="alert-box">
+            <h3>LiDAR Photo</h3>
+            <p>{handoffNote}</p>
+            <button className="primary" onClick={() => setHandoffNote(undefined)}>OK</button>
+          </div>
+        </div>
+      )}
       {customWater !== undefined && (
         <div className="alert" role="alertdialog">
           <form

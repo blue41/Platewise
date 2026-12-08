@@ -41,5 +41,6 @@ export async function analyze(draft: MealDraft, note: string, reference?: Marked
     purpose: draft.purpose,
     geometry: draft.geometry,
     reference,
+    lookForReference: !reference,
   });
 }

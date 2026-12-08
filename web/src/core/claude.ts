@@ -41,6 +41,8 @@ export function analysisRequestBody(opts: {
   purpose?: AnalysisPurpose;
   geometry?: PortionGeometry;
   reference?: MarkedReference;
+  /** Ask Claude to use a card or coin it can see, when none was marked. */
+  lookForReference?: boolean;
 }): Json {
   const purpose = opts.purpose ?? 'log';
   const body: Json = {
@@ -57,7 +59,7 @@ export function analysisRequestBody(opts: {
         role: 'user',
         content: [
           { type: 'image', source: { type: 'base64', media_type: opts.mediaType ?? 'image/jpeg', data: opts.imageBase64 } },
-          { type: 'text', text: userText(opts.note, purpose, { geometry: opts.geometry, reference: opts.reference }) },
+          { type: 'text', text: userText(opts.note, purpose, { geometry: opts.geometry, reference: opts.reference, lookForReference: opts.lookForReference }) },
         ],
       },
     ],
@@ -139,6 +141,7 @@ export class ClaudeClient {
     purpose?: AnalysisPurpose;
     geometry?: PortionGeometry;
     reference?: MarkedReference;
+    lookForReference?: boolean;
     mediaType?: string;
   }): Promise<MealAnalysis> {
     const text = await this.send(true, (useFallbacks) => analysisRequestBody({ model: this.model, useFallbacks, ...request }));

@@ -1,4 +1,5 @@
 import { COINS, type CoinId, type MarkedReference, type ScaleReference } from '../core/prompts';
+import { updateSettings, useSettings } from '../store/settings';
 
 type Kind = 'none' | ScaleReference['kind'];
 
@@ -7,6 +8,7 @@ type Kind = 'none' | ScaleReference['kind'];
  * depth sensor, and marks where it is with a tap on the photo.
  */
 export function ScaleReferencePicker({ value, onChange }: { value?: MarkedReference; onChange: (v?: MarkedReference) => void }) {
+  const { plateCm } = useSettings();
   const kind: Kind = value?.reference.kind ?? 'none';
   const set = (reference?: ScaleReference) => onChange(reference ? { reference, at: value?.at } : undefined);
   return (
@@ -28,7 +30,7 @@ export function ScaleReferencePicker({ value, onChange }: { value?: MarkedRefere
               if (k === 'none') set(undefined);
               else if (k === 'card') set({ kind: 'card' });
               else if (k === 'coin') set({ kind: 'coin', coin: 'loonie' });
-              else if (k === 'plate') set({ kind: 'plate', diameterCm: 27 });
+              else if (k === 'plate') set({ kind: 'plate', diameterCm: plateCm || 27 });
               else set({ kind: 'custom', label: '', sizeCm: 10 });
             }}
           >
@@ -49,7 +51,12 @@ export function ScaleReferencePicker({ value, onChange }: { value?: MarkedRefere
         <label className="inline-field">
           Plate diameter
           <input type="number" min={5} max={60} step={0.5} value={value.reference.diameterCm}
-            onChange={(e) => set({ kind: 'plate', diameterCm: Number(e.target.value) || 0 })} /> cm
+            onChange={(e) => {
+              const diameterCm = Number(e.target.value) || 0;
+              set({ kind: 'plate', diameterCm });
+              // Remembered as your usual plate, so it is set once.
+              if (diameterCm >= 5 && diameterCm <= 60) updateSettings({ plateCm: diameterCm });
+            }} /> cm
         </label>
       )}
       {value?.reference.kind === 'custom' && (
@@ -63,12 +70,15 @@ export function ScaleReferencePicker({ value, onChange }: { value?: MarkedRefere
           </label>
         </div>
       )}
+      {value?.reference.kind === 'plate' && (
+        <p className="muted small">Remembered for next time. Measure straight across the plate, rim to rim.</p>
+      )}
       <p className="muted small">
         {value
           ? value.at
             ? 'Marked on the photo. Tap the photo again to move the mark.'
             : 'Tap the object on the photo to show Claude where it is (optional).'
-          : 'No depth sensor here, so put a card, a coin or a plate of known size in the shot for better portion sizes.'}
+          : 'No depth for this photo. For better portions, pick your plate size or put a card or coin in the shot; Claude also uses a card or coin it spots by itself. On iPhone, Take Photo with LiDAR measures it with the Platewise app.'}
       </p>
     </div>
   );
