@@ -46,12 +46,14 @@ enum DrinkLog {
         _ item: Ingredient,
         on day: Date,
         in context: ModelContext,
+        photo: Data? = nil,
+        isSample: Bool = false,
         failures: SaveFailures? = nil,
         now: Date = .now
     ) -> Meal? {
         guard item.grams > 0 else { return nil }
         let failures = failures ?? .shared
-        let meal = Meal.drink(item, date: LogDate.forMeal(loggedOn: day, now: now))
+        let meal = Meal.drink(item, date: LogDate.forMeal(loggedOn: day, now: now), isSample: isSample, photo: photo)
         context.insert(meal)
         guard failures.attempt("Logging this drink", context.save) == nil else {
             context.delete(meal)
@@ -59,6 +61,34 @@ enum DrinkLog {
         }
         HealthSync.shared.upsert(meal)
         return meal
+    }
+
+    /// Takes a drink back out of the log and out of Apple Health. Returns false,
+    /// after reporting it, when the delete fails; the drink then stays logged.
+    @discardableResult
+    static func undo(_ meal: Meal, in context: ModelContext, failures: SaveFailures? = nil) -> Bool {
+        let failures = failures ?? .shared
+        let id = meal.id
+        context.delete(meal)
+        guard failures.attempt("Undoing this drink", context.save) == nil else {
+            context.rollback()
+            return false
+        }
+        HealthSync.shared.remove(mealID: id)
+        return true
+    }
+
+    /// The drinks offered for one-tap logging again: real entries only, and not
+    /// plain water in a size the quick-add buttons already cover.
+    static func recents(in meals: [Meal], unit: VolumeUnit, now: Date = .now) -> [Ingredient] {
+        let cutoff = now.addingTimeInterval(-Double(RecentDrinks.days + 1) * 86_400)
+        let logged = meals.filter { $0.isDrink && !$0.isSample && $0.date > cutoff }.compactMap { meal in
+            meal.items.first.map { LoggedDrink(item: $0, date: meal.date) }
+        }
+        let quickAdds = unit.quickAdds.map(unit.ml(from:))
+        return RecentDrinks.recent(from: logged, now: now) { item in
+            item.drink == .water && item.name == DrinkPreset.water.name && quickAdds.contains { abs($0 - item.grams) < 0.5 }
+        }
     }
 
     /// The quick-add buttons: plain water.

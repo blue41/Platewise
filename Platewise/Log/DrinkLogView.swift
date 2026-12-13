@@ -5,6 +5,11 @@ import SwiftUI
 struct DrinkLogView: View {
     /// The day on screen when the sheet was opened; the drink is logged to it.
     let day: Date
+    /// A drink to start from, as when coming from a photo. Nil starts on a preset.
+    var starting: Ingredient?
+    /// True when the drink came from a canned answer, so it is saved as sample data.
+    var isSample = false
+    var onSaved: (Meal) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -19,6 +24,7 @@ struct DrinkLogView: View {
     @State private var abvPercent = 0.0
     @State private var hydrationPercent = 100.0
     @State private var saveError: String?
+    @State private var didLoad = false
     @FocusState private var editing: Bool
 
     private static let customID = "custom"
@@ -96,7 +102,11 @@ struct DrinkLogView: View {
                 }
             }
             .keyboardDoneBar(isActive: editing) { editing = false }
-            .onAppear { apply(presetID) }
+            .onAppear {
+                guard !didLoad else { return }
+                didLoad = true
+                if let starting { load(starting) } else { apply(presetID) }
+            }
             .onChange(of: presetID) { _, id in apply(id) }
             .onChange(of: kind) { old, new in
                 // Follow the new kind unless the user has set their own share.
@@ -124,10 +134,23 @@ struct DrinkLogView: View {
         hydrationPercent = preset.kind.hydrationFactor * 100
     }
 
+    /// Starts on Custom with a drink's own figures.
+    private func load(_ drink: Ingredient) {
+        presetID = Self.customID
+        name = drink.name
+        kind = drink.drink ?? .other
+        amount = unit == .milliliters ? drink.grams.rounded() : (unit.value(fromMl: drink.grams) * 10).rounded() / 10
+        per100 = drink.per100g
+        abvPercent = (Alcohol.abvPercent(gramsPer100Ml: drink.per100g.alcoholG) * 10).rounded() / 10
+        // For a drink, the hydration credit per 100 mL is its percentage.
+        hydrationPercent = drink.per100g.hydrationMl
+    }
+
     private func save() {
         editing = false
         let failures = SaveFailures()
-        if DrinkLog.log(item, on: day, in: context, failures: failures) != nil {
+        if let meal = DrinkLog.log(item, on: day, in: context, isSample: isSample, failures: failures) {
+            onSaved(meal)
             dismiss()
         } else {
             saveError = failures.message

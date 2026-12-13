@@ -235,7 +235,7 @@ struct ClaudeNutritionClient {
     }
 
     /// Sends a request with the shared retry rules and returns the answer text.
-    private func send(allowFallbacks: Bool, body makeBody: (Bool) -> [String: Any]) async throws -> String {
+    func send(allowFallbacks: Bool, body makeBody: (Bool) -> [String: Any]) async throws -> String {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw ClaudeError.missingAPIKey }
 

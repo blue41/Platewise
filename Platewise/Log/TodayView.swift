@@ -13,8 +13,15 @@ struct TodayView: View {
     @AppStorage(HealthSync.addActiveKey) private var addActiveToGoal = true
     @AppStorage(WaterSettings.goalKey) private var waterGoalMl = WaterGoal.defaultMl
     @AppStorage(VolumeUnit.settingKey) private var unitSetting = "auto"
-    @State private var showDrinkSheet = false
     @State private var showCustomWater = false
+    /// True while the camera or the library is open for a drink, not a meal. Set at every entry point.
+    @State private var captureForDrink = false
+    /// Set when the camera's library button was tapped; the picker opens once the camera has gone.
+    @State private var openLibraryAfterCamera = false
+    @State private var drinkPhoto: DrinkPhotoDraft?
+    @State private var retakeDrink = false
+    /// The drink just logged, shown with Undo.
+    @State private var loggedDrink: LoggedDrinkNotice?
     /// What the photo being taken or picked is for. Set at every entry point.
     @State private var capturePurpose = AnalysisPurpose.log
     @State private var menuSource: MenuSource?
@@ -41,6 +48,9 @@ struct TodayView: View {
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
 
     var body: some View {
+        // Read here, not only inside the camera cover's closure, so the cover is
+        // always built for what is being photographed now.
+        let forDrink = captureForDrink
         NavigationStack {
             List {
                 if !hasKey && !AnalyzerFactory.forceDemo {
@@ -75,12 +85,14 @@ struct TodayView: View {
                         totals: dayMeals.counted.reduce(.zero) { $0 + $1.totals },
                         goalMl: waterGoalMl,
                         unit: VolumeUnit.current(setting: unitSetting),
-                        addWater: { DrinkLog.logWater(ml: $0, on: day, in: context) },
+                        recents: DrinkLog.recents(in: meals, unit: VolumeUnit.current(setting: unitSetting)),
+                        addWater: { announce(DrinkLog.logWater(ml: $0, on: day, in: context)) },
                         addCustom: {
                             customWater = ""
                             showCustomWater = true
                         },
-                        addDrink: { showDrinkSheet = true }
+                        takePhoto: startDrinkPhoto,
+                        logAgain: { announce(DrinkLog.log(RecentDrinks.again($0), on: day, in: context)) }
                     )
                 }
 
@@ -158,6 +170,24 @@ struct TodayView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { addButton }
+            // The Undo bar sits just above the buttons, as an overlay so the list does not
+            // shift when it comes and goes. The hidden copy of the buttons holds its place.
+            .overlay(alignment: .bottom) {
+                if let notice = loggedDrink {
+                    VStack(spacing: 10) {
+                        UndoBar(text: notice.text) { undo(notice) }
+                        addButton.hidden().accessibilityHidden(true)
+                    }
+                    .transition(.opacity)
+                    .task(id: notice.id) {
+                        try? await Task.sleep(for: .seconds(Self.undoSeconds))
+                        if !Task.isCancelled, loggedDrink?.id == notice.id {
+                            withAnimation { loggedDrink = nil }
+                        }
+                    }
+                }
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: loggedDrink?.id) { _, new in new != nil }
             .photosPicker(isPresented: $showMenuPicker, selection: $menuPickerItem, matching: .images)
             .onChange(of: menuPickerItem) { _, item in
                 guard let item else { return }
@@ -172,7 +202,14 @@ struct TodayView: View {
         .fullScreenCover(item: $menuSource) { source in
             MenuLensView(source: source)
         }
-        .onAppear { hasKey = APIKeyStore.hasKey }
+        .onAppear {
+            hasKey = APIKeyStore.hasKey
+            // `-sampleDrinkConfirm` opens the drink confirm screen on a sample, once per launch.
+            if let scenario = SampleDrink.launchScenario, !Self.didOpenSampleDrink {
+                Self.didOpenSampleDrink = true
+                drinkPhoto = SampleDrink.draft(scenario)
+            }
+        }
         // Left on Today overnight, the screen must not keep showing (and logging to) yesterday.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { day = LogDate.shownDay(day, followsToday: followsToday) }
@@ -187,10 +224,23 @@ struct TodayView: View {
             // Present the analysis sheet only once the camera has fully gone.
             if let photo = capturedPhoto {
                 capturedPhoto = nil
-                draft = MealDraft(image: photo.image, geometry: photo.geometry, source: .camera, purpose: capturePurpose)
+                if captureForDrink {
+                    drinkPhoto = DrinkPhotoDraft(image: photo.image, geometry: photo.geometry, source: .camera)
+                } else {
+                    draft = MealDraft(image: photo.image, geometry: photo.geometry, source: .camera, purpose: capturePurpose)
+                }
+            } else if openLibraryAfterCamera {
+                showPicker = true
             }
+            openLibraryAfterCamera = false
         }) {
-            CaptureView { photo in
+            CaptureView(
+                subject: forDrink ? .drink : .meal,
+                onPickLibrary: forDrink ? {
+                    openLibraryAfterCamera = true
+                    showCamera = false
+                } : nil
+            ) { photo in
                 capturedPhoto = photo
                 showCamera = false
             }
@@ -200,7 +250,11 @@ struct TodayView: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                    draft = MealDraft(image: image, geometry: nil, source: .library, purpose: capturePurpose)
+                    if captureForDrink {
+                        drinkPhoto = DrinkPhotoDraft(image: image, geometry: nil, source: .library)
+                    } else {
+                        draft = MealDraft(image: image, geometry: nil, source: .library, purpose: capturePurpose)
+                    }
                 }
                 pickerItem = nil
             }
@@ -214,8 +268,15 @@ struct TodayView: View {
                 loggedKcal: dayMeals.counted.reduce(0) { $0 + $1.totals.kcal }
             )
         }
-        .sheet(isPresented: $showDrinkSheet) {
-            DrinkLogView(day: day)
+        .sheet(item: $drinkPhoto, onDismiss: {
+            // Reopen the camera only once the confirm sheet has fully gone.
+            if retakeDrink {
+                retakeDrink = false
+                startDrinkPhoto()
+            }
+        }) { photo in
+            // Logged to the day on screen, which then stays on screen.
+            DrinkPhotoView(draft: photo, day: day, onLogged: { announce($0) }, onRetake: { retakeDrink = true })
         }
         .alert("Add Water", isPresented: $showCustomWater) {
             TextField(VolumeUnit.current(setting: unitSetting).symbol, text: $customWater)
@@ -224,7 +285,7 @@ struct TodayView: View {
                 // Parsed with the phone's own decimal separator.
                 let unit = VolumeUnit.current(setting: unitSetting)
                 if let amount = try? Double(customWater, format: .number), amount > 0 {
-                    DrinkLog.logWater(ml: min(unit.ml(from: amount), 5000), on: day, in: context)
+                    announce(DrinkLog.logWater(ml: min(unit.ml(from: amount), 5000), on: day, in: context))
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -246,7 +307,10 @@ struct TodayView: View {
         Menu {
             Button { start(.check) { showCamera = true } } label: { Label("Take Photo", systemImage: "camera") }
             Button { start(.check) { showPicker = true } } label: { Label("Choose from Library", systemImage: "photo.on.rectangle") }
-            Button { draft = DemoMeal.checkDraft } label: { Label("Try a Demo Check", systemImage: "sparkles") }
+            Button {
+                captureForDrink = false
+                draft = DemoMeal.checkDraft
+            } label: { Label("Try a Demo Check", systemImage: "sparkles") }
         } label: {
             Label("Check Food", systemImage: "text.magnifyingglass")
                 .font(.headline)
@@ -261,8 +325,43 @@ struct TodayView: View {
 
     private func start(_ purpose: AnalysisPurpose, _ present: () -> Void) {
         capturePurpose = purpose
+        captureForDrink = false
         present()
     }
+
+    /// The water card's Photo button: straight to the camera, for a drink.
+    private func startDrinkPhoto() {
+        captureForDrink = true
+        showCamera = true
+    }
+
+    /// Says what was just logged and offers to take it back.
+    private func announce(_ meal: Meal?) {
+        guard let meal, let item = meal.items.first else { return }
+        let notice = LoggedDrinkNotice(mealID: meal.id, text: DrinkWords.logged(item, unit: VolumeUnit.current(setting: unitSetting)))
+        withAnimation { loggedDrink = notice }
+        AccessibilityNotification.Announcement("\(notice.text). Undo is available.").post()
+    }
+
+    private func undo(_ notice: LoggedDrinkNotice) {
+        withAnimation { loggedDrink = nil }
+        guard let meal = meals.first(where: { $0.id == notice.mealID }) else { return }
+        if DrinkLog.undo(meal, in: context) {
+            AccessibilityNotification.Announcement("Removed").post()
+        }
+    }
+
+    /// How long Undo stays on screen: long enough to read and reach, and longer when
+    /// VoiceOver has to get there. `-undoSeconds 60` on the command line overrides it,
+    /// for driving the simulator by script.
+    private static var undoSeconds: Double {
+        let asked = UserDefaults.standard.double(forKey: "undoSeconds")
+        if asked > 0 { return asked }
+        return UIAccessibility.isVoiceOverRunning ? 20 : 8
+    }
+
+    /// The launch-argument sample opens once, not every time Today comes back on screen.
+    private static var didOpenSampleDrink = false
 
     private var logButton: some View {
         Menu {
@@ -270,7 +369,6 @@ struct TodayView: View {
             Button { start(.log) { showPicker = true } } label: { Label("Choose from Library", systemImage: "photo.on.rectangle") }
             Button { draft = DemoMeal.draft } label: { Label("Try a Demo Meal", systemImage: "sparkles") }
             Button { draft = DemoDrink.draft } label: { Label("Try a Demo Drink", systemImage: "cup.and.saucer") }
-            Button { showDrinkSheet = true } label: { Label("Log a Drink", systemImage: "drop") }
         } label: {
             Label("Log a Meal", systemImage: "camera.fill")
                 .font(.headline)
@@ -410,9 +508,12 @@ private struct WaterCard: View {
     let totals: Nutrients
     let goalMl: Double
     let unit: VolumeUnit
+    /// Drinks logged lately, each offered for logging again in one tap.
+    let recents: [Ingredient]
     let addWater: (Double) -> Void
     let addCustom: () -> Void
-    let addDrink: () -> Void
+    let takePhoto: () -> Void
+    let logAgain: (Ingredient) -> Void
 
     var body: some View {
         let remaining = WaterGoal.remainingMl(hydrationMl: totals.hydrationMl, goalMl: goalMl)
@@ -432,30 +533,122 @@ private struct WaterCard: View {
             Text(remaining > 0 ? "\(unit.text(ml: remaining)) to go" : "Goal reached")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                ForEach(unit.quickAdds, id: \.self) { amount in
-                    Button("+\(amount.wholeText) \(unit.symbol)") { addWater(unit.ml(from: amount)) }
-                        .accessibilityIdentifier("addWater\(Int(amount))")
+            // One row when it fits, then two, then one button per row at the largest text sizes,
+            // so nothing is squeezed or cut off.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    quickAddButtons
+                    otherButtons
                 }
-                Button("Custom", action: addCustom)
-                Button("Drink", action: addDrink)
-                    .accessibilityIdentifier("logDrinkButton")
+                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                    GridRow { quickAddButtons }
+                    GridRow { otherButtons }
+                }
+                VStack(spacing: 8) {
+                    quickAddButtons
+                    otherButtons
+                }
             }
             .buttonStyle(.bordered)
             .font(.subheadline)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
             .tint(MacroColor.water)
+            if !recents.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(recents) { drink in
+                            Button { logAgain(drink) } label: {
+                                Label("\(drink.name) · \(unit.text(ml: drink.grams))", systemImage: (drink.drink ?? .other).symbolName)
+                            }
+                            .buttonStyle(ChipStyle())
+                            .accessibilityLabel("Log \(unit.text(ml: drink.grams)) of \(DrinkWords.midSentence(drink.name)) again")
+                        }
+                    }
+                }
+                .accessibilityIdentifier("recentDrinks")
+            }
             Divider()
-            HStack {
-                MinorStat(label: "Caffeine", value: "\(totals.caffeineMg.wholeText) mg")
-                Spacer()
-                MinorStat(label: "Sugar", value: "\(totals.sugarG.wholeText) g")
-                Spacer()
-                MinorStat(label: "Alcohol", value: totals.standardDrinksText)
+            // Side by side when they fit; one per line at larger text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    dayStat("Caffeine", "\(totals.caffeineMg.wholeText) mg")
+                    Spacer()
+                    dayStat("Sugar", "\(totals.sugarG.wholeText) g")
+                    Spacer()
+                    dayStat("Alcohol", totals.standardDrinksText)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    dayStat("Caffeine", "\(totals.caffeineMg.wholeText) mg")
+                    dayStat("Sugar", "\(totals.sugarG.wholeText) g")
+                    dayStat("Alcohol", totals.standardDrinksText)
+                }
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private func dayStat(_ label: String, _ value: String) -> some View {
+        MinorStat(label: label, value: value)
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var quickAddButtons: some View {
+        ForEach(unit.quickAdds, id: \.self) { amount in
+            Button { addWater(unit.ml(from: amount)) } label: {
+                Text("+\(amount.wholeText) \(unit.symbol)").lineLimit(1).frame(maxWidth: .infinity, minHeight: 30)
+            }
+            .accessibilityLabel("Add \(amount.wholeText) \(unit.symbol) of water")
+            .accessibilityIdentifier("addWater\(Int(amount))")
+        }
+    }
+
+    @ViewBuilder private var otherButtons: some View {
+        Button(action: addCustom) {
+            Text("Custom").lineLimit(1).frame(maxWidth: .infinity, minHeight: 30)
+        }
+        .accessibilityLabel("Add a custom amount of water")
+        Button(action: takePhoto) {
+            Label("Photo", systemImage: "camera").lineLimit(1).foregroundStyle(.tint).frame(maxWidth: .infinity, minHeight: 30)
+        }
+        .accessibilityLabel("Log a drink by photo")
+        .accessibilityIdentifier("drinkPhotoButton")
+    }
+}
+
+/// What was just logged, for the Undo bar.
+private struct LoggedDrinkNotice: Identifiable, Equatable {
+    let id = UUID()
+    let mealID: UUID
+    let text: String
+}
+
+/// "Logged 250 mL of water" with Undo. Stands in for a confirmation dialog.
+private struct UndoBar: View {
+    let text: String
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Label(text, systemImage: "checkmark.circle.fill")
+                .font(.subheadline.weight(.medium))
+                .accessibilityIdentifier("loggedDrinkText")
+            Spacer(minLength: 8)
+            Button(action: undo) {
+                Text("Undo")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("undoDrinkButton")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 4)
+        .padding(.vertical, 2)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+        .padding(.horizontal, 16)
     }
 }
 

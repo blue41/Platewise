@@ -36,9 +36,9 @@ final class Meal {
     var isDrink: Bool { kindRaw == "drink" }
 
     /// A single drink as a log entry.
-    static func drink(_ item: Ingredient, date: Date = .now, isSample: Bool = false) -> Meal {
+    static func drink(_ item: Ingredient, date: Date = .now, isSample: Bool = false, photo: Data? = nil) -> Meal {
         let analysis = MealAnalysis(dishName: item.name, summary: "", confidence: .high, portionNotes: "", items: [item])
-        return Meal(date: date, analysis: analysis, photo: nil, geometry: nil, isSample: isSample, isDrink: true)
+        return Meal(date: date, analysis: analysis, photo: photo, geometry: nil, isSample: isSample, isDrink: true)
     }
 
     var items: [Ingredient] {
