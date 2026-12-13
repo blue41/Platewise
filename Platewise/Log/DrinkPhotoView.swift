@@ -146,14 +146,12 @@ struct DrinkPhotoView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .listRowSeparator(.hidden)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(drink.sizes(unit: unit), id: \.self) { size in
-                            Button(unit.text(ml: size)) { change { $0.setVolume(ml: size) } }
-                                .buttonStyle(ChipStyle(isSelected: drink.isSelected(sizeMl: size)))
-                                .accessibilityAddTraits(drink.isSelected(sizeMl: size) ? .isSelected : [])
-                                .accessibilityHint("Sets the size")
-                        }
+                ChipRow {
+                    ForEach(drink.sizes(unit: unit), id: \.self) { size in
+                        Button(unit.text(ml: size)) { change { $0.setVolume(ml: size) } }
+                            .buttonStyle(ChipStyle(isSelected: drink.isSelected(sizeMl: size)))
+                            .accessibilityAddTraits(drink.isSelected(sizeMl: size) ? .isSelected : [])
+                            .accessibilityHint("Sets the size")
                     }
                 }
                 .accessibilityIdentifier("drinkSizeChips")
@@ -162,16 +160,14 @@ struct DrinkPhotoView: View {
             }
 
             Section {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(drink.chipKinds) { kind in
-                            Button(kind.label) { change { $0.setKind(kind) } }
-                                .buttonStyle(ChipStyle(isSelected: drink.kind == kind))
-                                .accessibilityAddTraits(drink.kind == kind ? .isSelected : [])
-                                .accessibilityHint("Changes the drink type")
-                        }
-                        otherTypes(drink)
+                ChipRow {
+                    ForEach(drink.chipKinds) { kind in
+                        Button(kind.label) { change { $0.setKind(kind) } }
+                            .buttonStyle(ChipStyle(isSelected: drink.kind == kind))
+                            .accessibilityAddTraits(drink.kind == kind ? .isSelected : [])
+                            .accessibilityHint("Changes the drink type")
                     }
+                    otherTypes(drink)
                 }
                 .accessibilityIdentifier("drinkTypeChips")
             } header: {
@@ -289,11 +285,38 @@ struct DrinkPhotoView: View {
     }
 }
 
+/// A row of chips. When they all fit it is a plain row. When they don't, it
+/// scrolls sideways and its trailing edge fades out, so a chip at the edge
+/// reads as "there is more this way" and not as a clipped label. Extra space
+/// after the last chip lets it scroll clear of the fade.
+struct ChipRow<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    private static var fadeWidth: CGFloat { 44 }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { content }
+                    .padding(.trailing, Self.fadeWidth)
+            }
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: Self.fadeWidth)
+                }
+            }
+        }
+    }
+}
+
 /// A pill that is filled when it is the current choice. At least 44 pt tall.
 struct ChipStyle: ButtonStyle {
     var isSelected = false
-    /// Darker than the water colour so white text on it stays readable.
-    var tint = Color(red: 0.05, green: 0.40, blue: 0.72)
+    var tint = MacroColor.waterStrong
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

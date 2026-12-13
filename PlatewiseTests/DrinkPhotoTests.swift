@@ -174,6 +174,35 @@ final class DrinkPhotoFlowTests: XCTestCase {
         XCTAssertEqual(model.phase, .failed("Claude is rate limiting this key. Wait a moment and try again."))
     }
 
+    func testOfflineShowsTheExistingErrorAndWaterAndRecentDrinksStillLog() async throws {
+        // A drink logged earlier, so there is a recent chip to fall back on.
+        let cola = try XCTUnwrap(DrinkPreset.all.first { $0.id == "cola" })
+        XCTAssertNotNil(DrinkLog.log(cola.ingredient(), on: today, in: context))
+
+        let offline = ClaudeError.network("The Internet connection appears to be offline.")
+        let (model, _) = model(.failure(offline))
+        await model.read()
+        XCTAssertEqual(model.phase, .failed("Could not reach Claude. The Internet connection appears to be offline."))
+        XCTAssertNil(model.log(on: today, in: context), "nothing is saved from a failed photo")
+        XCTAssertEqual(try storedMeals().count, 1)
+
+        // What the failure screen and the water card still offer, with no network involved.
+        XCTAssertNotNil(DrinkLog.logWater(ml: 250, on: today, in: context))
+        let recents = DrinkLog.recents(in: try storedMeals(), unit: .milliliters)
+        XCTAssertEqual(recents.map(\.name), ["Cola"])
+        XCTAssertNotNil(DrinkLog.log(RecentDrinks.again(recents[0]), on: today, in: context))
+        XCTAssertEqual(try storedMeals().count, 3)
+    }
+
+    func testNoKeyNeverReachesTheNetworkAndSaysSo() async throws {
+        // The real analyzer, with no key saved: it must stop before any request.
+        try XCTSkipIf(APIKeyStore.hasKey, "a key is saved in this simulator")
+        let draft = DrinkPhotoDraft(image: photo, geometry: nil, source: .camera)
+        let model = DrinkPhotoModel(draft: draft, analyzer: ClaudeDrinkPhotoAnalyzer(), isSample: false)
+        await model.read()
+        XCTAssertEqual(model.phase, .failed("Add your Claude API key in Settings to analyse photos."))
+    }
+
     // MARK: Samples
 
     func testCannedAnswersAreSavedAsSampleDataAndStayOutOfTheTotals() async throws {

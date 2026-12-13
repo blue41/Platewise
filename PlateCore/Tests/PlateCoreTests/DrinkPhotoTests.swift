@@ -368,3 +368,34 @@ final class DrinkPhotoTests: XCTestCase {
         XCTAssertEqual(again.nutrients, latte.nutrients)
     }
 }
+
+final class DrinkPhotoReviewTests: XCTestCase {
+    // MARK: Offline
+
+    private struct Offline: HTTPTransport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            throw URLError(.notConnectedToInternet)
+        }
+    }
+
+    func testReadingADrinkOfflineFailsWithTheExistingNetworkError() async {
+        let client = ClaudeNutritionClient(apiKey: "test-key", model: .default, transport: Offline())
+        do {
+            _ = try await client.readDrink(imageJPEG: Data([0xFF, 0xD8]), geometry: nil)
+            XCTFail("expected a network error")
+        } catch let error as ClaudeError {
+            guard case .network = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(error.errorDescription?.hasPrefix("Could not reach Claude.") == true)
+        } catch {
+            XCTFail("\(error)")
+        }
+    }
+
+    func testTheTypeChipsHaveNoLatteAndCoffeeCoversIt() {
+        let latte = DrinkPreset.all.first { $0.id == "latte" }!
+        let draft = DrinkDraft(reading: DrinkReading(isDrink: true, name: "Latte", preset: latte, container: .mug, volumeMl: 300))
+        XCTAssertEqual(draft.chipKinds, [.water, .coffee, .tea, .juice, .soda])
+        XCTAssertEqual(draft.kind, .coffee)
+        XCTAssertFalse((draft.chipKinds + draft.otherKinds).map(\.label).contains { $0.lowercased().contains("latte") })
+    }
+}

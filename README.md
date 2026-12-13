@@ -320,7 +320,7 @@ sleep to late meals or caffeine.
 cd PlateCore && swift test
 ```
 
-runs 108 tests on the Mac: Menu Lens (reading a menu's lines, finding dishes again, photo picking, anchoring geometry, reading sideways), food-check verdicts and the check request, nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), drink by photo (reading the answer, sizes and steps, changing the type, recent drinks, the request with and without depth), decoding and clamping of the model's
+runs 110 tests on the Mac: Menu Lens (reading a menu's lines, finding dishes again, photo picking, anchoring geometry, reading sideways), food-check verdicts and the check request, nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), drink by photo (reading the answer, sizes and steps, changing the type, recent drinks, the request with and without depth), decoding and clamping of the model's
 answer, request shape and headers, response and error parsing, retry
 behaviour, and the depth geometry against synthetic scenes (a box on a table,
 tilted camera, sensor noise, missing depth).
@@ -329,7 +329,7 @@ tilted camera, sensor noise, missing depth).
 xcodebuild -project Platewise.xcodeproj -scheme Platewise -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
-runs the app's own 53 tests on the simulator, including how a meal is turned
+runs the app's own 55 tests on the simulator, including how a meal is turned
 into Apple Health samples, how a failed save is reported, which day a meal is
 logged to, logging water and drinks against an in-memory store, drink by photo
 with the analysis stubbed (logging, no drink, failure, Undo, recent drinks), and

@@ -52,6 +52,7 @@ struct TodayView: View {
         // always built for what is being photographed now.
         let forDrink = captureForDrink
         NavigationStack {
+            ScrollViewReader { scroller in
             List {
                 if !hasKey && !AnalyzerFactory.forceDemo {
                     Section {
@@ -95,6 +96,7 @@ struct TodayView: View {
                         logAgain: { announce(DrinkLog.log(RecentDrinks.again($0), on: day, in: context)) }
                     )
                 }
+                .id(Self.waterCardID)
 
                 if healthEnabled, !activity.isEmpty {
                     Section {
@@ -169,23 +171,29 @@ struct TodayView: View {
                         .accessibilityLabel("Next day")
                 }
             }
-            .safeAreaInset(edge: .bottom) { addButton }
-            // The Undo bar sits just above the buttons, as an overlay so the list does not
-            // shift when it comes and goes. The hidden copy of the buttons holds its place.
-            .overlay(alignment: .bottom) {
-                if let notice = loggedDrink {
-                    VStack(spacing: 10) {
+            // The floating buttons, with the Undo bar above them when a drink was just
+            // logged. Both are part of the bottom inset, so the list always has room to
+            // scroll its last rows clear of them, however tall they grow at large text sizes.
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 10) {
+                    if let notice = loggedDrink {
                         UndoBar(text: notice.text) { undo(notice) }
-                        addButton.hidden().accessibilityHidden(true)
+                            .transition(.opacity)
+                            .task(id: notice.id) {
+                                try? await Task.sleep(for: .seconds(Self.undoSeconds))
+                                if !Task.isCancelled, loggedDrink?.id == notice.id {
+                                    withAnimation { loggedDrink = nil }
+                                }
+                            }
                     }
-                    .transition(.opacity)
-                    .task(id: notice.id) {
-                        try? await Task.sleep(for: .seconds(Self.undoSeconds))
-                        if !Task.isCancelled, loggedDrink?.id == notice.id {
-                            withAnimation { loggedDrink = nil }
-                        }
-                    }
+                    addButton
                 }
+            }
+            // A drink was logged: bring the water card up clear of the bar and the
+            // floating buttons, so its new total, Photo and the recent drinks stay in view.
+            .onChange(of: loggedDrink?.id) { _, id in
+                guard id != nil else { return }
+                withAnimation { scroller.scrollTo(Self.waterCardID, anchor: .center) }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: loggedDrink?.id) { _, new in new != nil }
             .photosPicker(isPresented: $showMenuPicker, selection: $menuPickerItem, matching: .images)
@@ -197,6 +205,7 @@ struct TodayView: View {
                     }
                     menuPickerItem = nil
                 }
+            }
             }
         }
         .fullScreenCover(item: $menuSource) { source in
@@ -359,6 +368,8 @@ struct TodayView: View {
         if asked > 0 { return asked }
         return UIAccessibility.isVoiceOverRunning ? 20 : 8
     }
+
+    private static let waterCardID = "waterCard"
 
     /// The launch-argument sample opens once, not every time Today comes back on screen.
     private static var didOpenSampleDrink = false
@@ -533,35 +544,33 @@ private struct WaterCard: View {
             Text(remaining > 0 ? "\(unit.text(ml: remaining)) to go" : "Goal reached")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            // One row when it fits, then two, then one button per row at the largest text sizes,
-            // so nothing is squeezed or cut off.
+            // Photo first and full width: it is the way to log anything that isn't plain water.
+            Button(action: takePhoto) {
+                Label("Photo", systemImage: "camera.fill")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 30)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(MacroColor.waterStrong)
+            .accessibilityLabel("Log a drink by photo")
+            .accessibilityIdentifier("drinkPhotoButton")
+            // Water by the glass: one row when it fits, one button per row at large text sizes.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    quickAddButtons
-                    otherButtons
-                }
-                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                    GridRow { quickAddButtons }
-                    GridRow { otherButtons }
-                }
-                VStack(spacing: 8) {
-                    quickAddButtons
-                    otherButtons
-                }
+                HStack(spacing: 8) { waterButtons }
+                VStack(spacing: 8) { waterButtons }
             }
             .buttonStyle(.bordered)
             .font(.subheadline)
             .tint(MacroColor.water)
             if !recents.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(recents) { drink in
-                            Button { logAgain(drink) } label: {
-                                Label("\(drink.name) · \(unit.text(ml: drink.grams))", systemImage: (drink.drink ?? .other).symbolName)
-                            }
-                            .buttonStyle(ChipStyle())
-                            .accessibilityLabel("Log \(unit.text(ml: drink.grams)) of \(DrinkWords.midSentence(drink.name)) again")
+                ChipRow {
+                    ForEach(recents) { drink in
+                        Button { logAgain(drink) } label: {
+                            Label("\(drink.name) · \(unit.text(ml: drink.grams))", systemImage: (drink.drink ?? .other).symbolName)
                         }
+                        .buttonStyle(ChipStyle())
+                        .accessibilityLabel("Log \(unit.text(ml: drink.grams)) of \(DrinkWords.midSentence(drink.name)) again")
                     }
                 }
                 .accessibilityIdentifier("recentDrinks")
@@ -593,7 +602,7 @@ private struct WaterCard: View {
             .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var quickAddButtons: some View {
+    @ViewBuilder private var waterButtons: some View {
         ForEach(unit.quickAdds, id: \.self) { amount in
             Button { addWater(unit.ml(from: amount)) } label: {
                 Text("+\(amount.wholeText) \(unit.symbol)").lineLimit(1).frame(maxWidth: .infinity, minHeight: 30)
@@ -601,18 +610,10 @@ private struct WaterCard: View {
             .accessibilityLabel("Add \(amount.wholeText) \(unit.symbol) of water")
             .accessibilityIdentifier("addWater\(Int(amount))")
         }
-    }
-
-    @ViewBuilder private var otherButtons: some View {
         Button(action: addCustom) {
             Text("Custom").lineLimit(1).frame(maxWidth: .infinity, minHeight: 30)
         }
         .accessibilityLabel("Add a custom amount of water")
-        Button(action: takePhoto) {
-            Label("Photo", systemImage: "camera").lineLimit(1).foregroundStyle(.tint).frame(maxWidth: .infinity, minHeight: 30)
-        }
-        .accessibilityLabel("Log a drink by photo")
-        .accessibilityIdentifier("drinkPhotoButton")
     }
 }
 
