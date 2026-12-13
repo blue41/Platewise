@@ -31,6 +31,7 @@ struct TodayView: View {
     @State private var menuPickerItem: PhotosPickerItem?
     @State private var customWater = ""
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var activity = DayActivity()
 
     @State private var day = Calendar.current.startOfDay(for: .now)
@@ -203,7 +204,8 @@ struct TodayView: View {
             // floating buttons, so its new total, Photo and the recent drinks stay in view.
             .onChange(of: loggedDrink?.id) { _, id in
                 guard id != nil else { return }
-                withAnimation { scroller.scrollTo(Self.waterCardID, anchor: .center) }
+                // At accessibility sizes the card is taller than the space left, so its top is what shows.
+                withAnimation { scroller.scrollTo(Self.waterCardID, anchor: typeSize.isAccessibilitySize ? .top : .center) }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: loggedDrink?.id) { _, new in new != nil }
             .photosPicker(isPresented: $showMenuPicker, selection: $menuPickerItem, matching: .images)
@@ -323,6 +325,7 @@ struct TodayView: View {
             checkButton
             logButton
         }
+        .padding(.horizontal, 12)
         .padding(.bottom, 10)
     }
 
@@ -337,8 +340,8 @@ struct TodayView: View {
             } label: { Label("Try a Demo Check", systemImage: "sparkles") }
         } label: {
             Label("Check Food", systemImage: "text.magnifyingglass")
-                .font(.headline)
-                .padding(.horizontal, 18)
+                .floatingButtonText()
+                .padding(.horizontal, 16)
                 .padding(.vertical, 14)
                 .background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().stroke(Color.accentColor.opacity(0.35), lineWidth: 1))
@@ -397,8 +400,8 @@ struct TodayView: View {
             Button { draft = DemoDrink.draft } label: { Label("Try a Demo Drink", systemImage: "cup.and.saucer") }
         } label: {
             Label("Log a Meal", systemImage: "camera.fill")
-                .font(.headline)
-                .padding(.horizontal, 20)
+                .floatingButtonText()
+                .padding(.horizontal, 16)
                 .padding(.vertical, 14)
                 .background(.tint, in: Capsule())
                 .foregroundStyle(.white)
@@ -544,15 +547,17 @@ private struct WaterCard: View {
     var body: some View {
         let remaining = WaterGoal.remainingMl(hydrationMl: totals.hydrationMl, goalMl: goalMl)
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("Water", systemImage: "drop.fill")
-                    .font(.headline)
-                    .foregroundStyle(MacroColor.water)
-                Spacer()
-                Text("\(unit.text(ml: totals.hydrationMl)) of \(unit.text(ml: goalMl))")
-                    .font(.subheadline.weight(.semibold))
-                    .contentTransition(.numericText())
-                    .accessibilityIdentifier("waterProgressText")
+            // Side by side when it fits; the total goes under the title at large text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    waterTitle
+                    Spacer()
+                    waterTotal
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    waterTitle
+                    waterTotal
+                }
             }
             ProgressView(value: WaterGoal.progress(hydrationMl: totals.hydrationMl, goalMl: goalMl))
                 .tint(MacroColor.water)
@@ -617,6 +622,20 @@ private struct WaterCard: View {
             .accessibilityElement(children: .combine)
     }
 
+    private var waterTitle: some View {
+        Label("Water", systemImage: "drop.fill")
+            .font(.headline)
+            .foregroundStyle(MacroColor.water)
+            .fixedSize()
+    }
+
+    private var waterTotal: some View {
+        Text("\(unit.text(ml: totals.hydrationMl)) of \(unit.text(ml: goalMl))")
+            .font(.subheadline.weight(.semibold))
+            .contentTransition(.numericText())
+            .accessibilityIdentifier("waterProgressText")
+    }
+
     @ViewBuilder private var waterButtons: some View {
         ForEach(unit.quickAdds, id: \.self) { amount in
             Button { addWater(unit.ml(from: amount)) } label: {
@@ -629,6 +648,21 @@ private struct WaterCard: View {
             Text("Custom").lineLimit(1).frame(maxWidth: .infinity, minHeight: 30)
         }
         .accessibilityLabel("Add a custom amount of water")
+    }
+}
+
+extension View {
+    /// The floating Check Food / Log a Meal labels. They grow with Dynamic Type
+    /// up to the largest standard size and stop there, on one line, so two of
+    /// them always fit side by side without breaking mid-word or growing over
+    /// the list. At accessibility sizes, holding a finger on them shows the label
+    /// in the large content viewer, as for the tab bar.
+    func floatingButtonText() -> some View {
+        font(.headline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityShowsLargeContentViewer()
     }
 }
 
@@ -645,26 +679,47 @@ private struct UndoBar: View {
     let undo: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Label(text, systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.medium))
-                .accessibilityIdentifier("loggedDrinkText")
-            Spacer(minLength: 8)
-            Button(action: undo) {
-                Text("Undo")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+        // Text and Undo side by side when they fit; at large text sizes Undo
+        // goes under the text, so words are never broken to make room.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                message
+                Spacer(minLength: 8)
+                undoButton
             }
-            .accessibilityIdentifier("undoDrinkButton")
+            VStack(alignment: .leading, spacing: 0) {
+                message
+                undoButton
+            }
         }
+        // Grows with the text up to the second accessibility size, so the bar
+        // never takes over the screen above the buttons.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 16)
         .padding(.trailing, 4)
         .padding(.vertical, 2)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
         .padding(.horizontal, 16)
+    }
+
+    private var message: some View {
+        Label(text, systemImage: "checkmark.circle.fill")
+            .font(.subheadline.weight(.medium))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("loggedDrinkText")
+    }
+
+    private var undoButton: some View {
+        Button(action: undo) {
+            Text("Undo")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 8)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("undoDrinkButton")
     }
 }
 
