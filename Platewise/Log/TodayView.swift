@@ -503,43 +503,73 @@ private struct DaySummary: View {
         let budget = HealthReader.budget(goal: calorieGoal, activeKcal: activeKcal, addActive: true)
         let remaining = budget - totals.kcal
         VStack(spacing: 16) {
-            HStack(spacing: 20) {
-                ZStack {
-                    Circle().stroke(Color(.tertiarySystemFill), lineWidth: 12)
-                    Circle()
-                        .trim(from: 0, to: min(1, totals.kcal / max(budget, 1)))
-                        .stroke(remaining < 0 ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 12, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                    VStack(spacing: 0) {
-                        Text(totals.kcal.wholeText).font(.system(.title2, design: .rounded).bold())
-                        Text("kcal").font(.caption).foregroundStyle(.secondary)
-                    }
+            // Ring beside the figures when they fit; at large text sizes the
+            // figures go under the ring, so no word has to break to fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) {
+                    ring(remaining: remaining, budget: budget)
+                    figures(remaining: remaining, budget: budget)
                 }
-                .frame(width: 112, height: 112)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(remaining >= 0 ? "\(remaining.wholeText) kcal left" : "\((-remaining).wholeText) kcal over")
-                        .font(.headline)
-                    Text(budget > calorieGoal ? "Goal \(calorieGoal.wholeText) + \((budget - calorieGoal).wholeText) active" : "Goal \(calorieGoal.wholeText) kcal")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    ProgressView(value: min(totals.proteinG, proteinGoal), total: max(proteinGoal, 1))
-                        .tint(MacroColor.protein)
-                    Text("Protein \(totals.proteinG.wholeText) of \(proteinGoal.wholeText) g")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 12) {
+                    ring(remaining: remaining, budget: budget)
+                    figures(remaining: remaining, budget: budget)
                 }
             }
-            HStack {
-                MacroStat(label: "Protein", grams: totals.proteinG, color: MacroColor.protein)
-                Spacer()
-                MacroStat(label: "Carbs", grams: totals.carbsG, color: MacroColor.carbs)
-                Spacer()
-                MacroStat(label: "Fat", grams: totals.fatG, color: MacroColor.fat)
+            // The three macros in a row when they fit, one per line otherwise.
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    MacroStat(label: "Protein", grams: totals.proteinG, color: MacroColor.protein).fixedSize()
+                    Spacer()
+                    MacroStat(label: "Carbs", grams: totals.carbsG, color: MacroColor.carbs).fixedSize()
+                    Spacer()
+                    MacroStat(label: "Fat", grams: totals.fatG, color: MacroColor.fat).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    MacroStat(label: "Protein", grams: totals.proteinG, color: MacroColor.protein)
+                    MacroStat(label: "Carbs", grams: totals.carbsG, color: MacroColor.carbs)
+                    MacroStat(label: "Fat", grams: totals.fatG, color: MacroColor.fat)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+    }
+
+    private func ring(remaining: Double, budget: Double) -> some View {
+        ZStack {
+            Circle().stroke(Color(.tertiarySystemFill), lineWidth: 12)
+            Circle()
+                .trim(from: 0, to: min(1, totals.kcal / max(budget, 1)))
+                .stroke(remaining < 0 ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            // Inside a fixed circle the number shrinks to fit rather than wrap.
+            VStack(spacing: 0) {
+                Text(totals.kcal.wholeText).font(.system(.title2, design: .rounded).bold())
+                Text("kcal").font(.caption).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.4)
+            .padding(.horizontal, 16)
+        }
+        .frame(width: 112, height: 112)
+    }
+
+    private func figures(remaining: Double, budget: Double) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(remaining >= 0 ? "\(remaining.wholeText) kcal left" : "\((-remaining).wholeText) kcal over")
+                .font(.headline)
+            Text(budget > calorieGoal ? "Goal \(calorieGoal.wholeText) + \((budget - calorieGoal).wholeText) active" : "Goal \(calorieGoal.wholeText) kcal")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            ProgressView(value: min(totals.proteinG, proteinGoal), total: max(proteinGoal, 1))
+                .tint(MacroColor.protein)
+            Text("Protein \(totals.proteinG.wholeText) of \(proteinGoal.wholeText) g")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        // Each line wraps between words; a single word wider than the line shrinks instead of breaking.
+        .minimumScaleFactor(0.6)
     }
 }
 
