@@ -113,6 +113,70 @@ final class OnDeviceOptionTests: XCTestCase {
         XCTAssertEqual(EngineSettings.engine(in: UserDefaults(suiteName: name)!, availability: .available), .claude)
     }
 
+    // MARK: Launch flags are Debug-only
+
+    func testSampleFlagsReadAsUnsetWhenFlagsAreOff() {
+        let (defaults, name) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("modelNotReady", forKey: "onDeviceAvailability")
+        defaults.set("low", forKey: "sampleOnDeviceResult")
+        defaults.set(true, forKey: "sampleHasClaudeKey")
+        defaults.set("settings", forKey: "startTab")
+        defaults.set("meal", forKey: "realOnDevicePhoto")
+
+        for flag in ["onDeviceAvailability", "sampleOnDeviceResult", "startTab", "realOnDevicePhoto"] {
+            XCTAssertNotNil(LaunchFlags.string(flag, in: defaults, enabled: true), flag)
+            XCTAssertNil(LaunchFlags.string(flag, in: defaults, enabled: false), "\(flag) must do nothing in a Release build")
+        }
+        XCTAssertTrue(LaunchFlags.bool("sampleHasClaudeKey", in: defaults, enabled: true))
+        XCTAssertFalse(LaunchFlags.bool("sampleHasClaudeKey", in: defaults, enabled: false))
+        XCTAssertEqual(Set(LaunchFlags.names), ["onDeviceAvailability", "sampleOnDeviceResult", "sampleHasClaudeKey", "startTab", "useOnDeviceAnalysis", "realOnDevicePhoto"])
+    }
+
+    func testThisTestBuildIsDebugSoTheFlagsWorkHere() {
+        XCTAssertTrue(LaunchFlags.isEnabled, "tests run the Debug configuration")
+    }
+
+    func testUseOnDeviceLaunchArgumentIsIgnoredWhenFlagsAreOff() {
+        let (defaults, name) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        // As a `-useOnDeviceAnalysis YES` argument looks in UserDefaults for a store that is not the app's own.
+        defaults.set(true, forKey: EngineChoice.settingKey)
+        let arguments = ["Platewise", "-useOnDeviceAnalysis", "YES"]
+        XCTAssertTrue(EngineSettings.wantsOnDevice(in: defaults, flagsEnabled: true, arguments: arguments))
+        // Without flags, only the saved value counts; for a test store that is the store's own value.
+        XCTAssertEqual(EngineSettings.wantsOnDevice(in: defaults, flagsEnabled: false, arguments: arguments), EngineSettings.savedValue(in: defaults))
+        XCTAssertTrue(LaunchFlags.passed("useOnDeviceAnalysis", arguments: arguments))
+        XCTAssertFalse(LaunchFlags.passed("useOnDeviceAnalysis", arguments: ["Platewise"]))
+    }
+
+    func testDebugPhotoUsesTheChosenEngineAndIsSavedAsSample() {
+        let model = StubModel(.success(mealAnswer()))
+        let debug = MealDraft(image: photo, geometry: nil, source: .debugPhoto)
+        XCTAssertTrue(debug.source.isDemo)
+        XCTAssertTrue(router(.onDevice, model: model).analyzer(for: debug) is OnDeviceMealAnalyzer)
+        XCTAssertTrue(router(.claude, model: model).analyzer(for: debug) is ForbiddenClaude)
+        XCTAssertEqual(router(.onDevice, model: model).engine(for: debug), .onDevice)
+        let drink = DrinkPhotoDraft(image: photo, geometry: nil, source: .debugPhoto)
+        XCTAssertTrue(DrinkPhotoAnalyzerFactory.isSample(drink))
+        XCTAssertTrue(router(.onDevice, model: model).drinkAnalyzer(for: drink) is OnDeviceDrinkPhotoAnalyzer)
+        XCTAssertEqual(router(.onDevice, model: model).engine(forDrink: drink), .onDevice)
+        XCTAssertNil(router(.onDevice, model: model).engine(forDrink: SampleDrink.draft(.water)))
+    }
+
+    func testBadgeSaysPlainlyWhereTheResultCameFrom() {
+        XCTAssertEqual(AnalysisEngine.onDevice.badge, "On-device")
+        XCTAssertEqual(AnalysisEngine.onDevice.spokenLabel, "Analysed on this iPhone")
+        XCTAssertEqual(AnalysisEngine.claude.spokenLabel, "Analysed by Claude")
+    }
+
+    func testOnIOS27TheSystemIsAskedAndTheOptionIsShown() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27, "runs on iOS 27 or later")
+        let availability = OnDeviceModelBridge.availability
+        XCTAssertNotEqual(availability, .unsupportedOS)
+        XCTAssertTrue(availability.showsToggle, "the Photo analysis section shows, usable or not")
+    }
+
     func testThisSimulatorBelowIOS27DoesNotOfferTheOption() throws {
         try XCTSkipIf(ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27, "runs on iOS 27 or later")
         XCTAssertEqual(OnDeviceModelBridge.availability, .unsupportedOS)

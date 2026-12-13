@@ -91,7 +91,7 @@ struct SettingsView: View {
 
             Section {
                 Label(
-                    useOnDevice && onDevice.showsToggle
+                    EngineSettings.wantsOnDevice() && onDevice.showsToggle
                         ? "With on-device analysis on, photos are analysed on this iPhone and are not sent anywhere. A photo, with any LiDAR measurements and note, goes to Anthropic's API only if you tap Try with Claude. Your meal log and anything read from Apple Health stay on this iPhone, apart from the meals you save to Health."
                         : "Photos you analyse, any LiDAR measurements and any note you add are sent to Anthropic's API. Your meal log and anything read from Apple Health stay on this iPhone, apart from the meals you save to Health.",
                     systemImage: "lock.shield"
@@ -122,7 +122,8 @@ struct SettingsView: View {
     private var photoAnalysisSection: some View {
         if onDevice.showsToggle {
             Section {
-                Toggle(isOn: $useOnDevice) {
+                // Read through EngineSettings, so a launch argument is ignored in Release; `useOnDevice` keeps the view updating.
+                Toggle(isOn: Binding(get: { _ = useOnDevice; return EngineSettings.wantsOnDevice() }, set: { useOnDevice = $0 })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Use on-device analysis")
                         Text("Private, free, works offline")
@@ -131,8 +132,8 @@ struct SettingsView: View {
                     }
                 }
                 // It cannot be turned on while unavailable, but one left on can always be turned off.
-                .disabled(!onDevice.canRun && !useOnDevice)
-                .accessibilityValue(useOnDevice ? "On" : onDevice.canRun ? "Off" : "Unavailable")
+                .disabled(!onDevice.canRun && !EngineSettings.wantsOnDevice())
+                .accessibilityValue(EngineSettings.wantsOnDevice() ? "On" : onDevice.canRun ? "Off" : "Unavailable")
                 .accessibilityHint(onDevice.reason ?? "Analyses photos on this iPhone with Apple Intelligence, without sending them to Claude")
                 .accessibilityIdentifier("onDeviceToggle")
             } header: {

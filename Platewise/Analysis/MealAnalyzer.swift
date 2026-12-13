@@ -6,11 +6,13 @@ struct MealDraft: Identifiable {
         case camera, library, demo, demoDrink
         /// A canned on-device answer, for showing the on-device result screens in the simulator.
         case onDeviceSample(SampleOnDeviceModel.Scenario)
+        /// A drawn photo run through the real engine chosen in Settings (Debug builds only).
+        case debugPhoto
 
         /// Canned answers: no network, and what is saved is marked as sample data.
         var isDemo: Bool {
             switch self {
-            case .demo, .demoDrink, .onDeviceSample: return true
+            case .demo, .demoDrink, .onDeviceSample, .debugPhoto: return true
             case .camera, .library: return false
             }
         }

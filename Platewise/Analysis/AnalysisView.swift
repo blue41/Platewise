@@ -303,7 +303,7 @@ struct AnalysisView: View {
 
     /// A sample has no key to check, so `-sampleHasClaudeKey YES` stands in for one.
     private var canTryClaude: Bool {
-        hasKey || (draft.source.isDemo && UserDefaults.standard.bool(forKey: "sampleHasClaudeKey"))
+        hasKey || (draft.source.isDemo && LaunchFlags.bool("sampleHasClaudeKey"))
     }
 
     /// "Try with Claude", offered and never taken for the user: a bordered

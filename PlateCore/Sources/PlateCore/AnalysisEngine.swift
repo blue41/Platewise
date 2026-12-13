@@ -20,6 +20,8 @@ enum OnDeviceAvailability: String, Equatable, CaseIterable {
     case deviceNotEligible
     case appleIntelligenceNotEnabled
     case modelNotReady
+    /// Unavailable for a reason this version of the app doesn't know, such as one added by a later iOS.
+    case otherReason
 
     /// The option is shown on iOS 27 and later, usable or not.
     var showsToggle: Bool { self != .unsupportedOS }
@@ -33,6 +35,7 @@ enum OnDeviceAvailability: String, Equatable, CaseIterable {
         case .deviceNotEligible: return "This iPhone doesn't support Apple Intelligence."
         case .appleIntelligenceNotEnabled: return "Turn on Apple Intelligence in Settings to use on-device analysis."
         case .modelNotReady: return "The on-device model is still downloading."
+        case .otherReason: return "On-device analysis isn't available on this iPhone right now."
         }
     }
 }

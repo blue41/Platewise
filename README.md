@@ -263,7 +263,8 @@ Apple's on-device model instead: no key, no cost, nothing leaves the phone.
 - **When this iPhone can't run it** the toggle is shown switched off with the
   reason: "This iPhone doesn't support Apple Intelligence.", "Turn on Apple
   Intelligence in Settings to use on-device analysis." or "The on-device model
-  is still downloading."
+  is still downloading." A reason added by a later iOS reads "On-device
+  analysis isn't available on this iPhone right now."
 - **What it covers:** meal logging, Check Food and drink by photo. It returns
   the same `MealAnalysis` as Claude, with less in it: calories, macros, fibre,
   sugar, sodium and caffeine per ingredient, without the vitamin and mineral
@@ -284,14 +285,20 @@ Apple's on-device model instead: no key, no cost, nothing leaves the phone.
   Intelligence switched off): the analysis fails with that reason and offers
   Try with Claude. It does not quietly go to Claude.
 
-To see it in the simulator without a camera, a key or the model:
+To see it in the simulator without a camera, a key or the model (these flags
+work in Debug builds only; a Release build ignores them, and reads the toggle
+only from what it saved):
 
 ```bash
 xcrun simctl launch booted dev.platewise.ios -startTab settings -onDeviceAvailability available -useOnDeviceAnalysis YES
 ```
 
 - `-onDeviceAvailability` takes `available`, `deviceNotEligible`,
-  `appleIntelligenceNotEnabled`, `modelNotReady` or `unsupportedOS`.
+  `appleIntelligenceNotEnabled`, `modelNotReady`, `otherReason` or `unsupportedOS`.
+- `-startTab settings` opens on Settings.
+- `-realOnDevicePhoto meal` (or `check`, `drink`) runs a drawn photo through
+  the engine chosen in Settings, with no camera; with `-useOnDeviceAnalysis YES`
+  on an iOS 27 simulator that is the real on-device model. Saved as Sample.
 - `-sampleOnDeviceResult ok` opens a canned on-device result with its badge;
   `low`, `none` and `error` show each case that offers Try with Claude. Add
   `-sampleHasClaudeKey YES` to see the button as it reads with a key saved.
@@ -409,7 +416,7 @@ tilted camera, sensor noise, missing depth).
 xcodebuild -project Platewise.xcodeproj -scheme Platewise -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
-runs the app's own 72 tests on the simulator, including how a meal is turned
+runs the app's own 78 tests on the simulator, including how a meal is turned
 into Apple Health samples, how a failed save is reported, which day a meal is
 logged to, logging water and drinks against an in-memory store, drink by photo
 with the analysis stubbed (logging, no drink, failure, Undo, recent drinks), and

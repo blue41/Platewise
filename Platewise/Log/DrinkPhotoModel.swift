@@ -48,7 +48,7 @@ final class DrinkPhotoModel {
         self.analyzer = analyzer ?? DrinkPhotoAnalyzerFactory.make(for: draft)
         let sample = isSample ?? DrinkPhotoAnalyzerFactory.isSample(draft)
         self.isSample = sample
-        self.engine = engine ?? (analyzer == nil && !sample ? AnalysisRouter().engineInUse() : nil)
+        self.engine = engine ?? (analyzer == nil ? AnalysisRouter().engine(forDrink: draft) : nil)
         self.claudeAnalyzer = claudeAnalyzer ?? { DrinkPhotoAnalyzerFactory.make(for: draft, forcing: .claude) }
         resultEngine = self.engine
     }

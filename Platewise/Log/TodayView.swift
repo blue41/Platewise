@@ -52,7 +52,9 @@ struct TodayView: View {
 
     /// True while photos are analysed on the phone, so no Claude key is needed.
     private var onDeviceActive: Bool {
-        EngineChoice.engine(wantsOnDevice: useOnDevice, availability: EngineSettings.availability) == .onDevice
+        // `useOnDevice` is read so the view updates when the toggle changes.
+        _ = useOnDevice
+        return EngineSettings.engine() == .onDevice
     }
 
     var body: some View {
@@ -234,6 +236,16 @@ struct TodayView: View {
                 Self.didOpenSampleDrink = true
                 captureForDrink = false
                 draft = MealDraft(image: DemoMeal.image, geometry: nil, source: .onDeviceSample(scenario))
+            } else if let kind = LaunchFlags.string("realOnDevicePhoto"), !Self.didOpenSampleDrink {
+                // `-realOnDevicePhoto meal` (or `check`, `drink`) runs a drawn photo through the engine
+                // chosen in Settings, with no camera. What it saves is marked Sample. Debug builds only.
+                Self.didOpenSampleDrink = true
+                captureForDrink = kind == "drink"
+                if kind == "drink" {
+                    drinkPhoto = DrinkPhotoDraft(image: DemoDrink.image, geometry: nil, source: .debugPhoto)
+                } else {
+                    draft = MealDraft(image: DemoMeal.image, geometry: nil, source: .debugPhoto, purpose: kind == "check" ? .check : .log)
+                }
             }
         }
         // Left on Today overnight, the screen must not keep showing (and logging to) yesterday.

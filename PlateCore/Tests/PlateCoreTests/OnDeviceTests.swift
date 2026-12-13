@@ -8,6 +8,11 @@ final class OnDeviceTests: XCTestCase {
         XCTAssertEqual(OnDeviceAvailability.deviceNotEligible.reason, "This iPhone doesn't support Apple Intelligence.")
         XCTAssertEqual(OnDeviceAvailability.appleIntelligenceNotEnabled.reason, "Turn on Apple Intelligence in Settings to use on-device analysis.")
         XCTAssertEqual(OnDeviceAvailability.modelNotReady.reason, "The on-device model is still downloading.")
+        XCTAssertEqual(OnDeviceAvailability.otherReason.reason, "On-device analysis isn't available on this iPhone right now.")
+        XCTAssertNotEqual(OnDeviceAvailability.otherReason.reason, OnDeviceAvailability.modelNotReady.reason, "an unknown reason is not reported as downloading")
+        XCTAssertTrue(OnDeviceAvailability.otherReason.showsToggle)
+        XCTAssertFalse(OnDeviceAvailability.otherReason.canRun)
+        XCTAssertEqual(OnDeviceError.unavailable(.otherReason).errorDescription, "On-device analysis isn't available on this iPhone right now.")
         XCTAssertNil(OnDeviceAvailability.available.reason)
         XCTAssertNil(OnDeviceAvailability.unsupportedOS.reason)
     }

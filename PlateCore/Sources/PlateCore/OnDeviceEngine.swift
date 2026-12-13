@@ -18,8 +18,8 @@ enum OnDeviceModelBridge {
             case .unavailable(.deviceNotEligible): return .deviceNotEligible
             case .unavailable(.appleIntelligenceNotEnabled): return .appleIntelligenceNotEnabled
             case .unavailable(.modelNotReady): return .modelNotReady
-            // A reason added by a later system: not usable, and "still getting ready" is the closest thing to say.
-            case .unavailable: return .modelNotReady
+            // A reason added by a later system: not usable, and no specific reason to give.
+            case .unavailable: return .otherReason
             }
         }
         #endif

@@ -2,7 +2,7 @@ import UIKit
 
 /// A photo of a drink waiting to be read, with whatever depth measurements came with it.
 struct DrinkPhotoDraft: Identifiable {
-    enum Source { case camera, library, sample }
+    enum Source { case camera, library, sample, debugPhoto }
 
     let id = UUID()
     let image: UIImage
@@ -50,7 +50,7 @@ enum DrinkPhotoAnalyzerFactory {
 
     /// What is saved from a canned answer is marked as sample data.
     static func isSample(_ draft: DrinkPhotoDraft) -> Bool {
-        draft.source == .sample || AnalyzerFactory.forceDemo
+        draft.source == .sample || draft.source == .debugPhoto || AnalyzerFactory.forceDemo
     }
 }
 

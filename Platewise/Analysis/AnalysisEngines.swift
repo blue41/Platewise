@@ -1,5 +1,35 @@
 import UIKit
 
+/// Launch flags for showing screens in the simulator. They work only in
+/// Debug builds; in a Release build every one of them reads as not set.
+///
+/// They come in as `-name value` launch arguments, which iOS puts into
+/// UserDefaults for that launch only.
+enum LaunchFlags {
+    #if DEBUG
+    static let isEnabled = true
+    #else
+    static let isEnabled = false
+    #endif
+
+    /// The flags this applies to. `useOnDeviceAnalysis` is the toggle's own
+    /// stored key: in a Release build only the value saved by the toggle counts.
+    static let names = ["onDeviceAvailability", "sampleOnDeviceResult", "sampleHasClaudeKey", "startTab", "useOnDeviceAnalysis", "realOnDevicePhoto"]
+
+    static func string(_ name: String, in defaults: UserDefaults = .standard, enabled: Bool = isEnabled) -> String? {
+        enabled ? defaults.string(forKey: name) : nil
+    }
+
+    static func bool(_ name: String, in defaults: UserDefaults = .standard, enabled: Bool = isEnabled) -> Bool {
+        enabled && defaults.bool(forKey: name)
+    }
+
+    /// Whether `name` was passed on the command line for this launch.
+    static func passed(_ name: String, arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        arguments.contains("-" + name)
+    }
+}
+
 /// Which engine analyses photos, as chosen in Settings.
 enum EngineSettings {
     /// Launch arguments, for showing each state in the simulator without the
@@ -9,15 +39,29 @@ enum EngineSettings {
 
     /// Whether the phone can run on-device analysis right now.
     static var availability: OnDeviceAvailability {
-        if let forced = UserDefaults.standard.string(forKey: availabilityArgument).flatMap(OnDeviceAvailability.init(rawValue:)) {
+        if let forced = LaunchFlags.string(availabilityArgument).flatMap(OnDeviceAvailability.init(rawValue:)) {
             return forced
         }
         return OnDeviceModelBridge.availability
     }
 
     /// Off until the person turns it on. Kept in UserDefaults, so it survives relaunches and app updates.
-    static func wantsOnDevice(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: EngineChoice.settingKey)
+    ///
+    /// In a Release build a `-useOnDeviceAnalysis` launch argument is ignored:
+    /// only the value the toggle saved counts.
+    static func wantsOnDevice(in defaults: UserDefaults = .standard, flagsEnabled: Bool = LaunchFlags.isEnabled, arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        if !flagsEnabled, LaunchFlags.passed(EngineChoice.settingKey, arguments: arguments) {
+            return savedValue(in: defaults)
+        }
+        return defaults.bool(forKey: EngineChoice.settingKey)
+    }
+
+    /// The toggle's value as saved by the app, without anything from launch arguments.
+    static func savedValue(in defaults: UserDefaults) -> Bool {
+        guard let domain = Bundle.main.bundleIdentifier, defaults == .standard else {
+            return defaults.bool(forKey: EngineChoice.settingKey)
+        }
+        return defaults.persistentDomain(forName: domain)?[EngineChoice.settingKey] as? Bool ?? false
     }
 
     static func engine(in defaults: UserDefaults = .standard, availability: OnDeviceAvailability = EngineSettings.availability) -> AnalysisEngine {
@@ -90,7 +134,7 @@ struct AnalysisRouter {
         case let .onDeviceSample(scenario):
             // The sample's "Try with Claude" is canned too: no network from a sample.
             return forced == .claude ? DemoMealAnalyzer(engine: .claude) : OnDeviceMealAnalyzer(model: SampleOnDeviceModel(scenario: scenario))
-        case .camera, .library:
+        case .camera, .library, .debugPhoto:
             if forceDemo() { return DemoMealAnalyzer() }
             return (forced ?? engine()) == .onDevice ? onDevice : claude
         }
@@ -113,8 +157,13 @@ struct AnalysisRouter {
         switch draft.source {
         case .demo, .demoDrink: return nil
         case .onDeviceSample: return forced ?? .onDevice
-        case .camera, .library: return forceDemo() ? nil : forced ?? engine()
+        case .camera, .library, .debugPhoto: return forceDemo() ? nil : forced ?? engine()
         }
+    }
+
+    /// The same for a drink photo. Nil for samples and canned answers.
+    func engine(forDrink draft: DrinkPhotoDraft) -> AnalysisEngine? {
+        draft.source == .sample || forceDemo() ? nil : engine()
     }
 }
 
@@ -130,7 +179,7 @@ struct SampleOnDeviceModel: OnDeviceModel {
     static let launchArgument = "sampleOnDeviceResult"
 
     static var launchScenario: Scenario? {
-        guard let value = UserDefaults.standard.string(forKey: launchArgument) else { return nil }
+        guard let value = LaunchFlags.string(launchArgument) else { return nil }
         return Scenario(rawValue: value) ?? .ok
     }
 
