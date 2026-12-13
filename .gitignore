@@ -33,3 +33,6 @@ Secrets.xcconfig
 *.pem
 *.p12
 *.mobileprovision
+
+# Test photos for the comparison harness and its results: never committed
+TestPhotos/

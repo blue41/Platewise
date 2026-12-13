@@ -18,6 +18,9 @@ final class Meal {
     var isSample: Bool = false
     /// "meal" or "drink". Water and other drinks are logged as entries of their own.
     var kindRaw: String = "meal"
+    /// What analysed the photo: "claude" or "on_device". Nil for entries saved
+    /// before engines were recorded and for anything not analysed from a photo.
+    var engineRaw: String?
 
     init(date: Date = .now, analysis: MealAnalysis, photo: Data?, geometry: PortionGeometry?, isSample: Bool = false, isDrink: Bool = false) {
         self.id = UUID()
@@ -31,13 +34,17 @@ final class Meal {
         self.geometryData = geometry.flatMap { try? JSONEncoder().encode($0) }
         self.isSample = isSample
         self.kindRaw = isDrink ? "drink" : "meal"
+        self.engineRaw = analysis.engine?.rawValue
     }
+
+    /// The engine badge to show, if this entry has one.
+    var engine: AnalysisEngine? { engineRaw.flatMap(AnalysisEngine.init(rawValue:)) }
 
     var isDrink: Bool { kindRaw == "drink" }
 
     /// A single drink as a log entry.
-    static func drink(_ item: Ingredient, date: Date = .now, isSample: Bool = false, photo: Data? = nil) -> Meal {
-        let analysis = MealAnalysis(dishName: item.name, summary: "", confidence: .high, portionNotes: "", items: [item])
+    static func drink(_ item: Ingredient, date: Date = .now, isSample: Bool = false, photo: Data? = nil, engine: AnalysisEngine? = nil) -> Meal {
+        let analysis = MealAnalysis(dishName: item.name, summary: "", confidence: .high, portionNotes: "", items: [item], engine: engine)
         return Meal(date: date, analysis: analysis, photo: photo, geometry: nil, isSample: isSample, isDrink: true)
     }
 

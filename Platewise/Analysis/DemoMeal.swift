@@ -4,12 +4,15 @@ import UIKit
 /// a camera, an API key or the network. Nothing here is sent anywhere.
 struct DemoMealAnalyzer: MealAnalyzer {
     var answer = DemoMeal.analysis
+    /// Set only when standing in for an engine in a simulator sample.
+    var engine: AnalysisEngine?
 
     func analyze(image: UIImage, geometry: PortionGeometry?, note: String?, purpose: AnalysisPurpose) async throws -> MealAnalysis {
         try await Task.sleep(nanoseconds: 900_000_000)
         var result = answer
         // A verdict only comes back when one was asked for, as with the real analysis.
         result.assessment = purpose == .check ? DemoMeal.assessment : nil
+        result.engine = engine
         return result
     }
 }

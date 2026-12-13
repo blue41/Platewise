@@ -158,6 +158,8 @@ struct DrinkReading: Equatable {
     var confidence: Confidence = .medium
     /// One sentence on how it was sized, or what the photo shows instead of a drink.
     var note: String = ""
+    /// What read the photo. Nil for canned answers.
+    var engine: AnalysisEngine?
 
     var kind: DrinkKind { preset.kind }
 }
@@ -427,7 +429,8 @@ enum DrinkPhotoReading {
             container: DrinkContainer(payloadName: payload.container),
             volumeMl: DrinkSizes.clamped(volume),
             confidence: Confidence(rawValue: payload.confidence ?? "") ?? .medium,
-            note: (payload.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            note: (payload.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            engine: .claude
         )
     }
 }

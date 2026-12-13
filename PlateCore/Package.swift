@@ -7,6 +7,8 @@ let package = Package(
     products: [.library(name: "PlateCore", targets: ["PlateCore"])],
     targets: [
         .target(name: "PlateCore"),
+        // The on-device vs Claude comparison harness. Mac only; see the README.
+        .executableTarget(name: "plate-compare", dependencies: ["PlateCore"], path: "Sources/PlateCompare"),
         .testTarget(name: "PlateCoreTests", dependencies: ["PlateCore"]),
     ]
 )

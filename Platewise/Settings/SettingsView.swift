@@ -10,6 +10,9 @@ struct SettingsView: View {
     @AppStorage("proteinGoal") private var proteinGoal = 110.0
     @AppStorage(WaterSettings.goalKey) private var waterGoalMl = WaterGoal.defaultMl
     @AppStorage(VolumeUnit.settingKey) private var unitSetting = "auto"
+    @AppStorage(EngineChoice.settingKey) private var useOnDevice = false
+    @State private var onDevice = EngineSettings.availability
+    @Environment(\.scenePhase) private var scenePhase
     @State private var hasKey = APIKeyStore.hasKey
     @State private var keyDraft = ""
     @State private var saveFailed = false
@@ -59,6 +62,8 @@ struct SettingsView: View {
                 Text(ClaudeModel.named(modelID).blurb + ".")
             }
 
+            photoAnalysisSection
+
             healthSection
 
             Section("Daily Goals") {
@@ -85,7 +90,12 @@ struct SettingsView: View {
             }
 
             Section {
-                Label("Photos you analyse, any LiDAR measurements and any note you add are sent to Anthropic's API. Your meal log and anything read from Apple Health stay on this iPhone, apart from the meals you save to Health.", systemImage: "lock.shield")
+                Label(
+                    useOnDevice && onDevice.showsToggle
+                        ? "With on-device analysis on, photos are analysed on this iPhone and are not sent anywhere. A photo, with any LiDAR measurements and note, goes to Anthropic's API only if you tap Try with Claude. Your meal log and anything read from Apple Health stay on this iPhone, apart from the meals you save to Health."
+                        : "Photos you analyse, any LiDAR measurements and any note you add are sent to Anthropic's API. Your meal log and anything read from Apple Health stay on this iPhone, apart from the meals you save to Health.",
+                    systemImage: "lock.shield"
+                )
                 Label("Menu Lens reads a menu's text on this iPhone and sends that text, not the picture, to Anthropic to find the dishes. Dish names are then looked up on Wikipedia for photos.", systemImage: "menucard")
                 Label("Nutrition figures are estimates made from a photo. They are not medical advice.", systemImage: "info.circle")
             } header: {
@@ -95,7 +105,45 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
         }
         .navigationTitle("Settings")
-        .onAppear { hasKey = APIKeyStore.hasKey }
+        .onAppear {
+            hasKey = APIKeyStore.hasKey
+            onDevice = EngineSettings.availability
+        }
+        // Apple Intelligence may have been switched on, or the model finished downloading, while away.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { onDevice = EngineSettings.availability }
+        }
+    }
+
+    /// The on-device option. Not shown below iOS 27, where the system model
+    /// cannot read images; shown but switched off, with the reason, when this
+    /// iPhone cannot run it right now.
+    @ViewBuilder
+    private var photoAnalysisSection: some View {
+        if onDevice.showsToggle {
+            Section {
+                Toggle(isOn: $useOnDevice) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Use on-device analysis")
+                        Text("Private, free, works offline")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!onDevice.canRun)
+                .accessibilityValue(onDevice.canRun ? (useOnDevice ? "On" : "Off") : "Unavailable")
+                .accessibilityHint(onDevice.reason ?? "Analyses photos on this iPhone with Apple Intelligence, without sending them to Claude")
+                .accessibilityIdentifier("onDeviceToggle")
+            } header: {
+                Text("Photo analysis")
+            } footer: {
+                if let reason = onDevice.reason {
+                    Text(reason).accessibilityIdentifier("onDeviceReason")
+                } else {
+                    Text("Uses Apple Intelligence on this iPhone. Results can be less accurate than Claude's; when it isn't sure, you can send that photo to Claude with one tap. Claude is used when this is off.")
+                }
+            }
+        }
     }
 
     @ViewBuilder

@@ -12,9 +12,10 @@ struct PlatewiseApp: App {
 }
 
 struct RootView: View {
-    @State private var tab = Tab.today
+    /// `-startTab settings` (or `trends`) opens on that tab, for screenshots.
+    @State private var tab = Tab(rawValue: UserDefaults.standard.string(forKey: "startTab") ?? "") ?? .today
 
-    enum Tab { case today, trends, settings }
+    enum Tab: String { case today, trends, settings }
 
     var body: some View {
         TabView(selection: $tab) {

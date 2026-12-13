@@ -136,6 +136,8 @@ struct MealAnalysis: Codable, Equatable {
     var items: [Ingredient]
     /// Only present when the photo was analysed to check a food, not to log it.
     var assessment: HealthAssessment?
+    /// What analysed the photo. Nil for canned answers and for anything saved before engines were recorded.
+    var engine: AnalysisEngine?
 
     /// Totals are always summed from the ingredients, never taken from the model.
     var totals: Nutrients { items.reduce(.zero) { $0 + $1.nutrients } }

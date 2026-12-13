@@ -54,7 +54,8 @@ struct TodayView: View {
         NavigationStack {
             ScrollViewReader { scroller in
             List {
-                if !hasKey && !AnalyzerFactory.forceDemo {
+                // Not needed while photos are analysed on the phone.
+                if !hasKey && !AnalyzerFactory.forceDemo && EngineSettings.engine() != .onDevice {
                     Section {
                         Button(action: openSettings) {
                             Label {
@@ -217,6 +218,11 @@ struct TodayView: View {
             if let scenario = SampleDrink.launchScenario, !Self.didOpenSampleDrink {
                 Self.didOpenSampleDrink = true
                 drinkPhoto = SampleDrink.draft(scenario)
+            } else if let scenario = SampleOnDeviceModel.launchScenario, !Self.didOpenSampleDrink {
+                // `-sampleOnDeviceResult` opens a canned on-device result, once per launch.
+                Self.didOpenSampleDrink = true
+                captureForDrink = false
+                draft = MealDraft(image: DemoMeal.image, geometry: nil, source: .onDeviceSample(scenario))
             }
         }
         // Left on Today overnight, the screen must not keep showing (and logging to) yesterday.

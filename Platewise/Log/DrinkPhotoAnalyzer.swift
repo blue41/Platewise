@@ -44,9 +44,8 @@ struct SampleDrinkPhotoAnalyzer: DrinkPhotoAnalyzer {
 
 enum DrinkPhotoAnalyzerFactory {
     /// A sample, and any photo while the app runs with `-demoAnalyzer`, gets a canned answer.
-    static func make(for draft: DrinkPhotoDraft) -> DrinkPhotoAnalyzer {
-        if draft.source == .sample { return SampleDrinkPhotoAnalyzer(scenario: draft.scenario) }
-        return AnalyzerFactory.forceDemo ? SampleDrinkPhotoAnalyzer() : ClaudeDrinkPhotoAnalyzer()
+    static func make(for draft: DrinkPhotoDraft, forcing engine: AnalysisEngine? = nil) -> DrinkPhotoAnalyzer {
+        AnalysisRouter().drinkAnalyzer(for: draft, forcing: engine)
     }
 
     /// What is saved from a canned answer is marked as sample data.

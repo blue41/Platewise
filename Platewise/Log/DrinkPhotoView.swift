@@ -17,6 +17,8 @@ struct DrinkPhotoView: View {
     @State private var model: DrinkPhotoModel
     @State private var attempt = 0
     @State private var showAdvanced = false
+    @State private var showSettings = false
+    @State private var hasKey = APIKeyStore.hasKey
 
     init(draft: DrinkPhotoDraft, day: Date, onLogged: @escaping (Meal) -> Void = { _ in }, onRetake: @escaping () -> Void = {}) {
         self.day = day
@@ -49,6 +51,15 @@ struct DrinkPhotoView: View {
             DrinkLogView(day: day, starting: model.drink?.item, isSample: model.isSample) { meal in
                 dismiss()
                 onLogged(meal)
+            }
+        }
+        .sheet(isPresented: $showSettings, onDismiss: { hasKey = APIKeyStore.hasKey }) {
+            // Adding a key from here keeps the photo and the result where they are.
+            NavigationStack {
+                SettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showSettings = false } }
+                    }
             }
         }
         .alert("Couldn't Save", isPresented: Binding(get: { model.saveError != nil }, set: { if !$0 { model.saveError = nil } })) {
@@ -90,6 +101,7 @@ struct DrinkPhotoView: View {
                 Button("Log a Drink") { showAdvanced = true }
                     .frame(minHeight: 44)
                     .accessibilityHint("Opens a form to enter a drink by hand")
+                claudeButton
             }
         case let .failed(message):
             ContentUnavailableView {
@@ -107,6 +119,7 @@ struct DrinkPhotoView: View {
                         .controlSize(.large)
                         .tint(MacroColor.water)
                 }
+                claudeButton
             }
         }
     }
@@ -126,10 +139,24 @@ struct DrinkPhotoView: View {
                         Text("\(drink.kind.label) · \(drink.reading.container.noun.capitalized)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        if model.isSample { Tag(text: "Sample data", tint: .purple) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { resultTags }
+                            VStack(alignment: .leading, spacing: 6) { resultTags }
+                        }
                     }
                 }
                 .padding(.vertical, 4)
+            }
+
+            if let fallback = model.fallback {
+                Section {
+                    Label(fallback.message, systemImage: "questionmark.circle")
+                        .font(.subheadline)
+                        .accessibilityIdentifier("fallbackMessage")
+                    claudeButton
+                } footer: {
+                    Text(canTryClaude ? "This sends the photo to Anthropic. Nothing is sent unless you tap." : "Your photo and this result stay here while you add a key.")
+                }
             }
 
             Section {
@@ -212,6 +239,36 @@ struct DrinkPhotoView: View {
             .background(.bar)
             .accessibilityLabel("Log \(unit.text(ml: drink.volumeMl)) of \(DrinkWords.midSentence(drink.name))")
             .accessibilityIdentifier("drinkLogButton")
+        }
+    }
+
+    @ViewBuilder private var resultTags: some View {
+        if let engine = model.resultEngine { EngineBadge(engine: engine) }
+        if model.isSample { Tag(text: "Sample data", tint: .purple) }
+    }
+
+    private var canTryClaude: Bool { hasKey }
+
+    /// "Try with Claude": shown only when the on-device engine fell short, and
+    /// the only thing that sends this photo to Claude.
+    @ViewBuilder private var claudeButton: some View {
+        if model.fallback != nil {
+            if let failure = model.claudeFailure {
+                Label("Claude couldn't do it either. \(failure)", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            Button(ClaudeFallback.buttonTitle(hasKey: canTryClaude)) {
+                if canTryClaude {
+                    Task { await model.tryWithClaude() }
+                } else {
+                    showSettings = true
+                }
+            }
+            .buttonStyle(.bordered)
+            .frame(minHeight: 44)
+            .accessibilityHint(canTryClaude ? "Sends this photo to Claude for a second opinion" : "Opens Settings to add a key. Your photo and this result are kept")
+            .accessibilityIdentifier("tryWithClaudeButton")
         }
     }
 

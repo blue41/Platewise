@@ -48,12 +48,13 @@ enum DrinkLog {
         in context: ModelContext,
         photo: Data? = nil,
         isSample: Bool = false,
+        engine: AnalysisEngine? = nil,
         failures: SaveFailures? = nil,
         now: Date = .now
     ) -> Meal? {
         guard item.grams > 0 else { return nil }
         let failures = failures ?? .shared
-        let meal = Meal.drink(item, date: LogDate.forMeal(loggedOn: day, now: now), isSample: isSample, photo: photo)
+        let meal = Meal.drink(item, date: LogDate.forMeal(loggedOn: day, now: now), isSample: isSample, photo: photo, engine: engine)
         context.insert(meal)
         guard failures.attempt("Logging this drink", context.save) == nil else {
             context.delete(meal)

@@ -51,6 +51,17 @@ struct Tag: View {
     }
 }
 
+/// Says which engine analysed a photo: "On-device" or "Claude".
+struct EngineBadge: View {
+    let engine: AnalysisEngine
+
+    var body: some View {
+        Tag(text: engine.badge, tint: engine == .onDevice ? .indigo : .secondary)
+            .accessibilityLabel(engine.spokenLabel)
+            .accessibilityIdentifier("engineBadge")
+    }
+}
+
 extension View {
     /// A "Done" bar above the keyboard while `isActive` is true.
     ///
