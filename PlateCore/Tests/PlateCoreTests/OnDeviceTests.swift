@@ -174,6 +174,21 @@ final class OnDeviceTests: XCTestCase {
         XCTAssertEqual(DrinkDraft(reading: reading).totals.caffeineMg, 60, accuracy: 1e-9)
     }
 
+    func testANamedDrinkGetsTheClosestPresetOfItsKind() {
+        let latte = OnDeviceAnswer.Item(name: "Iced latte", amount: 350, drinkKind: "coffee", kcal: 50, sugarG: 4.2, caffeineMg: 22)
+        let analysis = OnDeviceAnswer(isFood: true, dishName: "Iced latte", summary: "A tall glass of iced latte.", confidence: "medium", items: [latte]).toAnalysis()
+        let draft = DrinkDraft(reading: DrinkReading(from: analysis))
+        XCTAssertEqual(draft.preset.id, "latte", "a latte is not logged as black coffee")
+        XCTAssertEqual(draft.totals.sugarG, 14.7, accuracy: 1e-9)
+        XCTAssertEqual(draft.totals.kcal, 175, accuracy: 1e-9)
+
+        XCTAssertEqual(DrinkPreset.closest(to: "Espresso shot", kind: .coffee).id, "espresso")
+        XCTAssertEqual(DrinkPreset.closest(to: "Matcha", kind: .tea).id, "greenTea")
+        XCTAssertEqual(DrinkPreset.closest(to: "Black coffee", kind: .coffee).id, "coffee")
+        XCTAssertEqual(DrinkPreset.closest(to: "Latte-flavoured milk", kind: .milk).id, "milk", "only within the kind that was read")
+        XCTAssertEqual(DrinkPreset.closest(to: "Mystery", kind: .other), .other)
+    }
+
     func testAnalysisWithNoDrinkIsNotADrink() {
         let meal = OnDeviceAnswer(isFood: true, dishName: "Rice", summary: "A bowl of rice.", confidence: "high", items: [rice()]).toAnalysis()
         let reading = DrinkReading(from: meal)

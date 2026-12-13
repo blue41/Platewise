@@ -400,7 +400,7 @@ sleep to late meals or caffeine.
 cd PlateCore && swift test
 ```
 
-runs 142 tests on the Mac: the on-device option (availability and its messages, when Try with Claude is offered, the on-device answer, the comparison table maths), Menu Lens (reading a menu's lines, finding dishes again, photo picking, anchoring geometry, reading sideways), food-check verdicts and the check request, nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), drink by photo (reading the answer, sizes and steps, changing the type, recent drinks, the request with and without depth), decoding and clamping of the model's
+runs 143 tests on the Mac: the on-device option (availability and its messages, when Try with Claude is offered, the on-device answer, the comparison table maths), Menu Lens (reading a menu's lines, finding dishes again, photo picking, anchoring geometry, reading sideways), food-check verdicts and the check request, nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), drink by photo (reading the answer, sizes and steps, changing the type, recent drinks, the request with and without depth), decoding and clamping of the model's
 answer, request shape and headers, response and error parsing, retry
 behaviour, and the depth geometry against synthetic scenes (a box on a table,
 tilted camera, sensor noise, missing depth).

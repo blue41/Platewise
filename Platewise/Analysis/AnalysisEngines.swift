@@ -68,7 +68,7 @@ struct OnDeviceDrinkPhotoAnalyzer: DrinkPhotoAnalyzer {
     var analyzer: MealAnalyzer = OnDeviceMealAnalyzer()
 
     func read(image: UIImage, geometry: PortionGeometry?) async throws -> DrinkReading {
-        let analysis = try await analyzer.analyze(image: image, geometry: geometry, note: "This is a photo of one drink.", purpose: .log)
+        let analysis = try await analyzer.analyze(image: image, geometry: geometry, note: OnDeviceAnalysis.drinkNote, purpose: .log)
         return DrinkReading(from: analysis)
     }
 }

@@ -130,8 +130,9 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .disabled(!onDevice.canRun)
-                .accessibilityValue(onDevice.canRun ? (useOnDevice ? "On" : "Off") : "Unavailable")
+                // It cannot be turned on while unavailable, but one left on can always be turned off.
+                .disabled(!onDevice.canRun && !useOnDevice)
+                .accessibilityValue(useOnDevice ? "On" : onDevice.canRun ? "Off" : "Unavailable")
                 .accessibilityHint(onDevice.reason ?? "Analyses photos on this iPhone with Apple Intelligence, without sending them to Claude")
                 .accessibilityIdentifier("onDeviceToggle")
             } header: {

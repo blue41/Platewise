@@ -332,7 +332,7 @@ struct AnalysisView: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                .frame(minHeight: 44)
+                .controlSize(.large)
                 .accessibilityHint(canTryClaude ? "Sends this photo to Claude for a second opinion" : "Opens Settings to add a key. Your photo and this result are kept")
                 .accessibilityIdentifier("tryWithClaudeButton")
             } footer: {

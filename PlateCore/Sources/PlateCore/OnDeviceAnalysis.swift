@@ -109,6 +109,9 @@ enum OnDeviceAnalysis {
     Say "high" confidence only when both what it is and how much there is are clear, and "low" when you are guessing. If the photo shows no food or drink, set isFood to false, say what it shows in summary, and return no items.
     """
 
+    /// The note that goes with a photo taken to log one drink.
+    static let drinkNote = "This is a photo of one drink."
+
     static let checkAddition = """
     The person has not eaten this yet and wants help deciding. Also give a verdict on it as an everyday choice for a healthy adult: a rating, one plain sentence, up to three short good points, up to three short points to watch, and two or three practical suggestions. Don't give medical advice.
     """
@@ -155,6 +158,22 @@ extension DrinkContainer {
     }
 }
 
+extension DrinkPreset {
+    /// The preset a named drink of a known kind is closest to: a latte is not
+    /// black coffee. Falls back to the kind's typical preset.
+    static func closest(to name: String, kind: DrinkKind) -> DrinkPreset {
+        let lowered = name.lowercased()
+        let words: [(String, String)] = [
+            ("latte", "latte"), ("cappuccino", "latte"), ("flat white", "latte"), ("mocha", "latte"), ("macchiato", "latte"),
+            ("espresso", "espresso"), ("green tea", "greenTea"), ("matcha", "greenTea"),
+        ]
+        for (word, id) in words where lowered.contains(word) {
+            if let preset = all.first(where: { $0.id == id && $0.kind == kind }) { return preset }
+        }
+        return typical(for: kind)
+    }
+}
+
 extension DrinkReading {
     /// A drink photo read through the meal analysis, as the on-device engine
     /// does: the first drink it found, with typical figures for its kind.
@@ -168,7 +187,7 @@ extension DrinkReading {
         self.init(
             isDrink: true,
             name: item.name,
-            preset: .typical(for: kind),
+            preset: .closest(to: item.name, kind: kind),
             container: .mentioned(in: described),
             volumeMl: DrinkSizes.clamped(item.grams),
             confidence: analysis.confidence,

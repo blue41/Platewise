@@ -14,6 +14,8 @@ struct TodayView: View {
     @AppStorage(WaterSettings.goalKey) private var waterGoalMl = WaterGoal.defaultMl
     @AppStorage(VolumeUnit.settingKey) private var unitSetting = "auto"
     @State private var showCustomWater = false
+    /// Observed so the key banner and wording follow the toggle as soon as it changes.
+    @AppStorage(EngineChoice.settingKey) private var useOnDevice = false
     /// True while the camera or the library is open for a drink, not a meal. Set at every entry point.
     @State private var captureForDrink = false
     /// Set when the camera's library button was tapped; the picker opens once the camera has gone.
@@ -47,6 +49,11 @@ struct TodayView: View {
 
     private var isToday: Bool { Calendar.current.isDateInToday(day) }
 
+    /// True while photos are analysed on the phone, so no Claude key is needed.
+    private var onDeviceActive: Bool {
+        EngineChoice.engine(wantsOnDevice: useOnDevice, availability: EngineSettings.availability) == .onDevice
+    }
+
     var body: some View {
         // Read here, not only inside the camera cover's closure, so the cover is
         // always built for what is being photographed now.
@@ -55,7 +62,7 @@ struct TodayView: View {
             ScrollViewReader { scroller in
             List {
                 // Not needed while photos are analysed on the phone.
-                if !hasKey && !AnalyzerFactory.forceDemo && EngineSettings.engine() != .onDevice {
+                if !hasKey && !AnalyzerFactory.forceDemo && !onDeviceActive {
                     Section {
                         Button(action: openSettings) {
                             Label {
@@ -127,7 +134,9 @@ struct TodayView: View {
                         VStack(spacing: 6) {
                             Image(systemName: "camera.viewfinder").font(.largeTitle).foregroundStyle(.tint)
                             Text(isToday ? "No meals logged yet" : "Nothing logged this day").font(.headline)
-                            Text("Photograph a meal and Claude will list its ingredients and estimate the nutrition.")
+                            Text(onDeviceActive
+                                 ? "Photograph a meal to list its ingredients and estimate the nutrition, on this iPhone."
+                                 : "Photograph a meal and Claude will list its ingredients and estimate the nutrition.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)

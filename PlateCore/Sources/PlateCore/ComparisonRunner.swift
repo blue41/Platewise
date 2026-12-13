@@ -104,7 +104,8 @@ public enum PlateCompare {
                     let answer = try await OnDeviceModelBridge.answer(
                         image: image,
                         instructions: OnDeviceAnalysis.instructions(for: .log),
-                        prompt: OnDeviceAnalysis.prompt(geometry: nil, note: nil, purpose: .log),
+                        // A drink photo carries the same note the app's drink flow sends.
+                        prompt: OnDeviceAnalysis.prompt(geometry: nil, note: asDrink ? OnDeviceAnalysis.drinkNote : nil, purpose: .log),
                         wantsVerdict: false
                     )
                     let analysis = answer.toAnalysis()
