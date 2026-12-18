@@ -1,3 +1,4 @@
+import { WEB_FEATURES } from '../core/features';
 import { useState } from 'react';
 import { MODELS, modelNamed } from '../core/claude';
 import { resolveUnit, Volume } from '../core/drinks';
@@ -45,13 +46,18 @@ export function SettingsView({ meals }: { meals: Meal[] }) {
     <div className="screen">
       <h1 className="large-title">Settings</h1>
 
-      <Section title="Analysis" footer={`${modelNamed(s.modelId).blurb}. Photos are analysed by Claude through the Platewise server, which holds the Claude key: nothing to set up in this browser.`}>
-        <label className="row">
-          <span className="row-label">Model</span>
-          <select value={s.modelId} onChange={(e) => updateSettings({ modelId: e.target.value })}>
-            {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-        </label>
+      <Section
+        title="Analysis"
+        footer={`${WEB_FEATURES.modelPicker ? `${modelNamed(s.modelId).blurb}. ` : ''}Photos are analysed by Claude through the Platewise server, which holds the Claude key and picks the model: nothing to set up in this browser.`}
+      >
+        {WEB_FEATURES.modelPicker && (
+          <label className="row">
+            <span className="row-label">Model</span>
+            <select value={s.modelId} onChange={(e) => updateSettings({ modelId: e.target.value })}>
+              {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </label>
+        )}
         <label className="row number-row">
           <span className="row-label">
             Usual plate size
@@ -77,7 +83,7 @@ export function SettingsView({ meals }: { meals: Meal[] }) {
         </label>
         <Toggle label="Use depth sensing when available" checked={s.useDepth} onChange={(v) => updateSettings({ useDepth: v })} />
         <p className="muted small">
-          {isIPhone()
+          {WEB_FEATURES.lidarHandoff && isIPhone()
             ? 'On iPhone, Take Photo with LiDAR opens the Platewise app to take the photo with its LiDAR sensor (iPhone 12 Pro or later), then comes back here to Safari with the measurements.'
             : depthSupported
             ? 'This browser offers AR. On phones with ARCore depth, Take Photo with Depth measures the plate the way LiDAR does on iPhone.'

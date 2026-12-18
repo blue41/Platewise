@@ -16,7 +16,7 @@ describe('talking to the server', () => {
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('/api/analyze/meal');
     const body = JSON.parse(String(init.body));
-    expect(Object.keys(body).sort()).toEqual(['image', 'model', 'text']);
+    expect(Object.keys(body).sort()).toEqual(['image', 'text']); // no model: the server picks it
     expect(body.image).toEqual({ media_type: 'image/jpeg', data: 'AAA' });
     const sent = JSON.stringify(init);
     for (const word of ['x-api-key', 'anthropic', 'apiKey', 'sk-ant']) expect(sent).not.toContain(word);
@@ -99,5 +99,25 @@ describe('request text fits the server limit', () => {
       expect(text.length).toBeLessThanOrEqual(limits[purpose === 'log' ? 'meal' : 'check'].max_text_chars);
     }
     expect(drinkPhotoUserText(geometry).length).toBeLessThanOrEqual(limits.drink.max_text_chars);
+  });
+});
+
+describe('Phase 1 polish: hidden web features', () => {
+  it('keeps the LiDAR handoff and the Model picker off for now', async () => {
+    const { WEB_FEATURES } = await import('../features');
+    expect(WEB_FEATURES.lidarHandoff).toBe(false);
+    expect(WEB_FEATURES.modelPicker).toBe(false);
+  });
+
+  it('drops the LiDAR sentence from the scale-reference help while the handoff is off', async () => {
+    const { noDepthHelp } = await import('../features');
+    expect(noDepthHelp()).not.toContain('LiDAR');
+    expect(noDepthHelp()).toContain('pick your plate size');
+    expect(noDepthHelp({ lidarHandoff: true })).toContain('On iPhone, Take Photo with LiDAR measures it with the Platewise app.');
+  });
+
+  it('lets the server pick the model when a request has none', async () => {
+    const { claudeContract } = await import('../contract');
+    expect(claudeContract().default_model).toBe('claude-opus-5-5');
   });
 });

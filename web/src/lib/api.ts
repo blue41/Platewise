@@ -1,3 +1,4 @@
+import { WEB_FEATURES } from '../core/features';
 import type { RequestKind } from '../core/contract';
 import { ClaudeError, isErrorCode } from '../core/errors';
 import { getSettings } from '../store/settings';
@@ -44,7 +45,8 @@ export function errorFromResponse(status: number, body: string): ClaudeError {
 /** Sends one analysis to the server and returns Claude's answer text. */
 export async function ask(kind: RequestKind, request: AnalysisRequest): Promise<string> {
   const body = {
-    model: getSettings().modelId,
+    // The server picks the model unless the web Model picker is switched on.
+    ...(WEB_FEATURES.modelPicker ? { model: getSettings().modelId } : {}),
     text: request.text,
     ...(request.image ? { image: { media_type: request.image.mediaType, data: request.image.data } } : {}),
   };

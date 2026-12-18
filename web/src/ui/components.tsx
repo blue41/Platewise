@@ -276,7 +276,8 @@ export function HeightMapOverlay({ geometry }: { geometry: PortionGeometry }) {
 }
 
 /** A full-screen sheet with a title bar, like the iOS modal sheets. */
-export function Sheet({ title, left, right, children, onClose }: { title: string; left?: ReactNode; right?: ReactNode; children: ReactNode; onClose?: () => void }) {
+/** A modal sheet: fixed header, a body that scrolls on its own, and an optional footer (such as a Log button) kept outside the scroll so it never covers content. */
+export function Sheet({ title, left, right, children, footer, onClose }: { title: string; left?: ReactNode; right?: ReactNode; children: ReactNode; footer?: ReactNode; onClose?: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose?.();
     window.addEventListener('keydown', onKey);
@@ -294,7 +295,8 @@ export function Sheet({ title, left, right, children, onClose }: { title: string
           <h2>{title}</h2>
           <div className="sheet-side right">{right}</div>
         </header>
-        <div className="sheet-body">{children}</div>
+        <div className={`sheet-body ${footer ? 'has-footer' : ''}`}>{children}</div>
+        {footer && <footer className="sheet-footer">{footer}</footer>}
       </div>
     </div>
   );

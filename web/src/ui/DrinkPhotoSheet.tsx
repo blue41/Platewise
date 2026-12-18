@@ -107,6 +107,17 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
       onClose={onClose}
       left={<button className="bar-button" onClick={onClose}>Cancel</button>}
       right={<button className="bar-button" onClick={onRetake} disabled={phase.kind === 'reading'} data-testid="drink-retake">Retake</button>}
+      footer={phase.kind === 'ready' && (
+        <button
+          className="primary wide"
+          onClick={log}
+          disabled={saving}
+          aria-label={`Log ${Volume.text(unit, phase.drink.volumeMl)} of ${midSentence(phase.drink.name)}`}
+          data-testid="drink-log"
+        >
+          Log
+        </button>
+      )}
     >
       {phase.kind === 'reading' && (
         <div className="drink-reading" role="status" aria-live="polite">
@@ -144,20 +155,6 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
       )}
 
       {phase.kind === 'ready' && <Confirm drink={phase.drink} unit={unit} isSample={isSample} thumbnail={thumbnail('small')} change={change} advanced={() => setAdvanced(true)} />}
-
-      {phase.kind === 'ready' && (
-        <div className="sheet-action">
-          <button
-            className="primary wide"
-            onClick={log}
-            disabled={saving}
-            aria-label={`Log ${Volume.text(unit, phase.drink.volumeMl)} of ${midSentence(phase.drink.name)}`}
-            data-testid="drink-log"
-          >
-            Log
-          </button>
-        </div>
-      )}
     </Sheet>
   );
 }
@@ -205,7 +202,7 @@ function Confirm({ drink, unit, isSample, thumbnail, change, advanced }: {
       </Section>
 
       <Section title="Drink type" footer="Changing the type fills in typical figures for that kind of drink.">
-        <div className="chip-row" role="group" aria-label="Drink type" data-testid="drink-types">
+        <div className="chip-wrap" role="group" aria-label="Drink type" data-testid="drink-types">
           {drink.chipKinds.map((k) => (
             <button key={k} className={`chip ${drink.kind === k ? 'on' : ''}`} aria-pressed={drink.kind === k} onClick={() => change(drink.withKind(k))}>
               {DRINK_LABEL[k]}

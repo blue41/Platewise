@@ -1,3 +1,4 @@
+import { WEB_FEATURES } from '../core/features';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRINK_ICON, resolveUnit, standardDrinksText, Volume, WaterGoal } from '../core/drinks';
 import type { AnalysisPurpose } from '../core/foodCheck';
@@ -166,7 +167,7 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
 
   const photoActions = (p: AnalysisPurpose) => [
     { label: 'Take Photo', icon: '📷', onSelect: () => takePhoto(p) },
-    ...(isIPhone() && settings.useDepth ? [{ label: 'Take Photo with LiDAR', icon: '📐', onSelect: () => lidarPhoto(p) }] : []),
+    ...(WEB_FEATURES.lidarHandoff && isIPhone() && settings.useDepth ? [{ label: 'Take Photo with LiDAR', icon: '📐', onSelect: () => lidarPhoto(p) }] : []),
     ...(!isIPhone() && depthSupported && settings.useDepth ? [{ label: 'Take Photo with Depth', icon: '📐', onSelect: () => setDepthCapture(p) }] : []),
     { label: 'Choose from Library', icon: '🖼️', onSelect: () => choosePhoto(p) },
   ];
@@ -318,6 +319,8 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
         )}
       </Section>
 
+      {notice && <div className="dock-spacer" aria-hidden />}
+      <div className="bottom-dock" data-testid="bottom-dock">
       {notice && (
         <div className="undo-toast" role="status" data-testid="logged-toast">
           <span><span aria-hidden>✓</span> {notice.text}</span>
@@ -339,6 +342,7 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
             { label: 'Try a Demo Drink', icon: '🥤', testId: 'demo-drink', onSelect: () => startDraft(demoDrinkImage(), 'demoDrink', 'log') },
           ]}
         />
+      </div>
       </div>
 
       <input ref={libraryInput} type="file" accept="image/*" hidden onChange={onFile('library')} />

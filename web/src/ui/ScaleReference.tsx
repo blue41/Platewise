@@ -1,3 +1,4 @@
+import { noDepthHelp } from '../core/features';
 import { REFERENCE_LABEL_MAX_CHARS } from '../core/prompts';
 import { COINS, type CoinId, type MarkedReference, type ScaleReference } from '../core/prompts';
 import { updateSettings, useSettings } from '../store/settings';
@@ -79,7 +80,7 @@ export function ScaleReferencePicker({ value, onChange }: { value?: MarkedRefere
           ? value.at
             ? 'Marked on the photo. Tap the photo again to move the mark.'
             : 'Tap the object on the photo to show Claude where it is (optional).'
-          : 'No depth for this photo. For better portions, pick your plate size or put a card or coin in the shot; Claude also uses a card or coin it spots by itself. On iPhone, Take Photo with LiDAR measures it with the Platewise app.'}
+          : noDepthHelp()}
       </p>
     </div>
   );

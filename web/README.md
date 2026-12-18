@@ -28,6 +28,8 @@ Open the site over HTTPS (or localhost) on a phone to use the camera. Add
 like the iOS `-demoAnalyzer` flag. In development, *Try a Demo Meal* and
 *Try a Demo Drink* use canned answers too, unless the address has `?viaServer`.
 
+The server picks the Claude model; the web app has no Model picker (also a switch in `src/core/features.ts`).
+
 When analysis fails (the server is down, not set up, busy or the photo can't
 be read), the app says so in plain words, logs nothing, and offers Try Again
 where it can help; Drink by photo also offers one-tap water.
@@ -39,7 +41,7 @@ where it can help; Drink by photo also offers one-tap water.
 | Claude requests | Through the Platewise server, which holds the key and the prompts; the browser sends the photo and a short text. |
 | Drink by photo | The **Photo** button on the water card: Claude reads the drink, you confirm the size and type, tap **Log**, and Undo is there for a few seconds. Up to five recent drinks show as one-tap chips. |
 | Camera capture | The phone's camera through the file picker (`capture`), or a live camera view on a computer. |
-| LiDAR portion sizing | **iPhone:** *Take Photo with LiDAR* opens the Platewise iOS app (`platewise://capture`), which takes the photo with LiDAR, measures it with its own code, and opens the page again in Safari with the photo and measurements after `#lidar=`. The analysis then runs in the web app as usual. **Android, Chrome with ARCore depth:** *Take Photo with Depth* uses WebXR depth sensing and raw camera access. The depth map goes through a straight port of `DepthGeometry.swift` (`src/core/depth.ts`), so Claude gets the same measurements and the height map shows on the photo. **Everywhere else:** mark a scale reference (bank card, coin, plate size or any object) and tap it on the photo; Claude sizes portions against it. |
+| LiDAR portion sizing | **iPhone (hidden until Phase 3, switch in `src/core/features.ts`):** *Take Photo with LiDAR* opens the Platewise iOS app (`platewise://capture`), which takes the photo with LiDAR, measures it with its own code, and opens the page again in Safari with the photo and measurements after `#lidar=`. The analysis then runs in the web app as usual. **Android, Chrome with ARCore depth:** *Take Photo with Depth* uses WebXR depth sensing and raw camera access. The depth map goes through a straight port of `DepthGeometry.swift` (`src/core/depth.ts`), so Claude gets the same measurements and the height map shows on the photo. **Everywhere else:** mark a scale reference (bank card, coin, plate size or any object) and tap it on the photo; Claude sizes portions against it. |
 | Apple Health | Two iOS Shortcuts carry data between Safari and Health (setup steps are in Settings). *Platewise Save* writes each entry's 23 nutrients with Log Health Sample; *Platewise Health* reads active and resting energy, steps, workouts, sleep, weight, body fat and glucose and opens the app with them after the `#`, which is never sent to a server. |
 | Menu Lens (Vision + ARKit) | Text recognition runs in the browser (Tesseract.js, served from this site), about once a second on the live camera, or once on a photo. Only the text goes to Claude. Dish photos come from Wikipedia as on iOS. |
 | SwiftData log | IndexedDB, with Export and Restore Backup in Settings. |
