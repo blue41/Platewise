@@ -1,5 +1,5 @@
 import type { PortionGeometry } from '../core/depth';
-import { depthBadge, WITHOUT_DEPTH_NOTE } from '../core/serverDepth';
+import { depthBadge, depthNote } from '../core/serverDepth';
 import type { DepthOutcome } from '../lib/serverDepth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { alcoholText, DRINK_LABEL, resolveUnit, Volume, WATER, presetItem } from '../core/drinks';
@@ -123,6 +123,7 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
   return (
     <Sheet
       title="Drink"
+      className="drink-sheet"
       onClose={onClose}
       left={<button className="bar-button" onClick={onClose}>Cancel</button>}
       right={<button className="bar-button" onClick={onRetake} disabled={phase.kind === 'reading'} data-testid="drink-retake">Retake</button>}
@@ -204,7 +205,7 @@ function Confirm({ drink, unit, isSample, depth, thumbnail, change, advanced }: 
                 {isSample && <Tag tint="purple">Sample data</Tag>}
               </div>
             )}
-            {depth?.failed && <p className="muted small depth-note" data-testid="depth-note">{WITHOUT_DEPTH_NOTE}</p>}
+            {depthNote(depth) && <p className="muted small depth-note" data-testid="depth-note">{depthNote(depth)}</p>}
           </div>
         </div>
       </Section>

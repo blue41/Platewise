@@ -59,6 +59,24 @@ export function depthBadge(geometry?: Pick<PortionGeometry, 'source'>): DepthBad
 /** Shown with "Visual estimate" when depth was tried but didn't come through. */
 export const WITHOUT_DEPTH_NOTE = 'Estimated without depth';
 
+/**
+ * The note for a fresh result: only when depth was expected and didn't come
+ * through (a timeout, an error, or no table found). Not when the server's depth
+ * is deliberately switched off.
+ */
+export function depthNote(outcome?: { failed: boolean; off?: boolean }): string | undefined {
+  return outcome?.failed && !outcome.off ? WITHOUT_DEPTH_NOTE : undefined;
+}
+
+/**
+ * The badge on a saved entry: only when it was measured with depth. Older
+ * entries, and photos sized by eye, show none: "Visual estimate" is for fresh
+ * results only.
+ */
+export function savedEntryBadge(entry: { geometry?: Pick<PortionGeometry, 'source'> }): DepthBadge | undefined {
+  return entry.geometry ? depthBadge(entry.geometry) : undefined;
+}
+
 // MARK: Scale reference
 
 export const CARD_LONG_SIDE_CM = 8.56;

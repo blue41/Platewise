@@ -1,4 +1,4 @@
-import { depthBadge } from '../core/serverDepth';
+import { savedEntryBadge } from '../core/serverDepth';
 import { useEffect, useRef, useState } from 'react';
 import { type Ingredient, short, totalGrams, totals } from '../core/nutrition';
 import { referenceDescription } from '../core/prompts';
@@ -53,7 +53,7 @@ export function MealDetail({ meal, onClose }: { meal: Meal; onClose: () => void 
         {draft.summary && <p className="muted">{draft.summary}</p>}
         <div className="tags">
           <ConfidenceTag value={draft.confidence} />
-          {(draft.photo || draft.geometry) && <Tag tint={draft.geometry ? 'green' : 'gray'}>{depthBadge(draft.geometry)}</Tag>}
+          {savedEntryBadge(draft) && <Tag tint="green">{savedEntryBadge(draft)}</Tag>}
           {draft.reference && <Tag tint="green">Scale reference</Tag>}
           {draft.isSample && <Tag tint="purple">Sample data</Tag>}
         </div>

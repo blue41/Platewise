@@ -20,6 +20,8 @@ export interface DepthOutcome {
   geometry?: PortionGeometry;
   /** Depth was tried and didn't come through: show "Estimated without depth". */
   failed: boolean;
+  /** The server's depth is deliberately switched off: no depth, and no note either. */
+  off?: boolean;
   ms: number;
 }
 
@@ -49,7 +51,11 @@ export async function requestServerDepth(
       body: JSON.stringify(body),
       signal,
     });
-    if (!response.ok) return done();
+    if (!response.ok) {
+      const code = await response.json().then((b: { error?: { code?: string } }) => b?.error?.code, () => undefined);
+      if (code === 'depth_off') return { failed: false, off: true, ms: Math.round(performance.now() - started) };
+      return done();
+    }
     const data = (await response.json()) as { frame?: ServerDepthFrame; calibration?: { applied?: boolean } };
     if (!data.frame || signal.aborted) return done();
     const geometry = estimatePortion(decodeDepthFrame(data.frame));

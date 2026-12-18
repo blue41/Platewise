@@ -1,4 +1,4 @@
-import { depthBadge, WITHOUT_DEPTH_NOTE } from '../core/serverDepth';
+import { depthBadge, depthNote } from '../core/serverDepth';
 import { requestServerDepth, type DepthOutcome } from '../lib/serverDepth';
 import { NOTE_MAX_CHARS } from '../core/prompts';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -263,7 +263,7 @@ export function AnalysisSheet(props: {
               {reference && <Tag tint="green">Scale reference</Tag>}
               {sample && <Tag tint="purple">Sample data</Tag>}
             </div>
-            {!geometry && serverDepth?.failed && <p className="muted small depth-note" data-testid="depth-note">{WITHOUT_DEPTH_NOTE}</p>}
+            {!geometry && depthNote(serverDepth) && <p className="muted small depth-note" data-testid="depth-note">{depthNote(serverDepth)}</p>}
             {!sameDay(day, new Date()) && (
               <Row label="Logging to" value={day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} />
             )}

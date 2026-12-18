@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { estimatePortion } from '../depth';
 import { depthText, userText, NOTE_MAX_CHARS } from '../prompts';
-import { decodeDepthFrame, depthBadge, focal35FromJpeg, referenceSizeCm, WITHOUT_DEPTH_NOTE, dataUrlHead, type ServerDepthFrame } from '../serverDepth';
+import { decodeDepthFrame, depthBadge, depthNote, savedEntryBadge, focal35FromJpeg, referenceSizeCm, WITHOUT_DEPTH_NOTE, dataUrlHead, type ServerDepthFrame } from '../serverDepth';
 import { claudeContract } from '../contract';
 import { setFetch } from '../../lib/api';
 import { DEPTH_TIMEOUT_MS, requestServerDepth } from '../../lib/serverDepth';
@@ -141,7 +141,7 @@ describe('requestServerDepth', () => {
 
   it.each([
     ['a server error', respond({ error: { code: 'depth_timeout' } }, 504)],
-    ['depth switched off', respond({ error: { code: 'depth_off' } }, 503)],
+    ['depth not installed', respond({ error: { code: 'depth_unavailable' } }, 503)],
     ['no network', async () => { throw new TypeError('Failed to fetch'); }],
     ['a frame with no table', respond({ frame: serverFrame(new Float32Array(W * H)), calibration: { applied: false } })],
   ])('falls back on %s', async (_name, fetcher) => {
@@ -221,5 +221,57 @@ describe('focal length from EXIF', () => {
     let bin = '';
     jpegWithFocal(26).forEach((b) => (bin += String.fromCharCode(b)));
     expect(focal35FromJpeg(dataUrlHead(`data:image/jpeg;base64,${btoa(bin)}`)!)).toBe(26);
+  });
+});
+
+// MARK: Phase 2 polish: when the note and badges show
+
+describe('the "Estimated without depth" note', () => {
+  afterEach(() => setFetch(undefined));
+  const prepare = async () => 'data:image/jpeg;base64,AAAA';
+
+  it('is hidden when the server has depth switched off, but the fresh result still says "Visual estimate"', async () => {
+    setFetch(async () => new Response(JSON.stringify({ error: { code: 'depth_off' } }), { status: 503 }));
+    const outcome = await requestServerDepth('x', { prepare });
+    expect(outcome).toMatchObject({ failed: false, off: true });
+    expect(outcome.geometry).toBeUndefined();
+    expect(depthNote(outcome)).toBeUndefined();
+    expect(depthBadge(outcome.geometry)).toBe('Visual estimate');
+  });
+
+  it.each(['depth_timeout', 'depth_unavailable', 'depth_failed', 'depth_busy'])('still shows when depth was expected (%s)', async (code) => {
+    setFetch(async () => new Response(JSON.stringify({ error: { code } }), { status: 503 }));
+    const outcome = await requestServerDepth('x', { prepare });
+    expect(depthNote(outcome)).toBe('Estimated without depth');
+    expect(depthBadge(outcome.geometry)).toBe('Visual estimate');
+  });
+
+  it('still shows for a timeout in the browser and for a photo with no table', async () => {
+    setFetch((_url, init) => new Promise((_r, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('timeout', 'TimeoutError')))));
+    expect(depthNote(await requestServerDepth('x', { prepare, timeoutMs: 30 }))).toBe('Estimated without depth');
+    setFetch(async () => new Response(JSON.stringify({ frame: serverFrame(new Float32Array(W * H)), calibration: { applied: false } }), { status: 200 }));
+    expect(depthNote(await requestServerDepth('x', { prepare }))).toBe('Estimated without depth');
+  });
+
+  it('is not shown when depth worked or was never tried', () => {
+    expect(depthNote({ failed: false })).toBeUndefined();
+    expect(depthNote(undefined)).toBeUndefined();
+  });
+});
+
+describe('badges on saved entries', () => {
+  it('shows none for a saved photo entry without depth (no grey "Visual estimate")', () => {
+    expect(savedEntryBadge({})).toBeUndefined();
+    expect(savedEntryBadge({ geometry: undefined })).toBeUndefined();
+  });
+
+  it('shows where the depth came from when it had some', () => {
+    expect(savedEntryBadge({ geometry: { source: 'server' } })).toBe('Depth: Server');
+    expect(savedEntryBadge({ geometry: { source: 'lidar' } })).toBe('Depth: LiDAR');
+    expect(savedEntryBadge({ geometry: { source: 'webxr' } })).toBe('Depth: Phone');
+  });
+
+  it('while a fresh result without depth still says "Visual estimate"', () => {
+    expect(depthBadge(undefined)).toBe('Visual estimate');
   });
 });
