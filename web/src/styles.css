@@ -266,3 +266,37 @@ progress::-webkit-progress-bar { background: var(--fill); border-radius: 3px; }
 .dish-detail img { width: 100%; border-radius: 10px; }
 .dish-detail h3, .dish-detail p { margin: 4px 0; }
 .dish-none { height: 160px; display: flex; align-items: center; justify-content: center; background: var(--fill); border-radius: 10px; color: var(--muted); }
+
+/* Drink by photo */
+.banner { display: flex; gap: 12px; align-items: center; }
+.big-button { min-height: 44px; font-size: 16px; padding: 10px 12px; }
+.photo-button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border: 0; border-radius: 10px; background: #0d66b8; color: #fff; font-size: 17px; font-weight: 600; }
+.water-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.chip { min-height: 44px; min-width: 44px; white-space: nowrap; }
+.chip-row > * { flex: none; }
+.chip-row .chip.on { background: #0d66b8; border-color: #0d66b8; }
+/* A row of chips that scrolls sideways; its trailing edge fades so a cut-off chip reads as "more this way". */
+.chip-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 44px 2px 0; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); }
+.chip-row::-webkit-scrollbar { display: none; }
+.chip-row .action-menu { flex: none; }
+.chip-row .menu-pop { position: fixed; }
+.drink-thumb { object-fit: cover; border-radius: 12px; flex: none; background: var(--fill); }
+.drink-thumb.small { width: 72px; height: 96px; }
+.drink-thumb.large { width: 150px; height: 200px; }
+.drink-head { display: flex; gap: 14px; align-items: center; }
+.drink-headline { margin: 0 0 4px; font-size: 22px; line-height: 1.2; }
+.drink-reading, .drink-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 32px 8px; }
+.drink-empty .primary, .drink-empty .big-button { width: 100%; max-width: 320px; }
+.link-button.centered { text-align: center; }
+.size-big { font-size: 22px; font-weight: 700; margin: 4px 0 12px; }
+.step-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.sheet-action { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, transparent, var(--bg) 30%); }
+.sheet-action .primary { min-height: 50px; font-size: 17px; }
+.big { font-size: 19px; }
+/* "Logged … · Undo", just above the floating buttons. */
+.undo-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(132px + env(safe-area-inset-bottom)); width: min(528px, calc(100% - 32px)); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 6px 4px 16px; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(20px); border-radius: 14px; box-shadow: 0 6px 20px rgba(0,0,0,0.15); z-index: 7; font-size: 15px; font-weight: 500; }
+.toast-undo { background: none; border: 0; color: var(--accent); font-weight: 600; min-width: 44px; min-height: 44px; padding: 0 10px; }
+.app { padding-bottom: calc(210px + env(safe-area-inset-bottom)); }
+@media (min-width: 900px) {
+  .bottom-buttons { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}

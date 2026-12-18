@@ -166,18 +166,18 @@ export function toAnalysis(payload: Json): MealAnalysis {
 export function extractJson(text: string): Json {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) throw ClaudeError.malformed('The reply did not contain a JSON object.');
+  if (start < 0 || end <= start) throw ClaudeError.malformed();
   try {
     return JSON.parse(text.slice(start, end + 1));
   } catch {
-    throw ClaudeError.malformed('The reply did not match the expected format.');
+    throw ClaudeError.malformed();
   }
 }
 
 export function decodeAnalysis(text: string): MealAnalysis {
   const json = extractJson(text);
   if (typeof json.is_food !== 'boolean' || !Array.isArray(json.items)) {
-    throw ClaudeError.malformed('The reply did not match the expected format.');
+    throw ClaudeError.malformed();
   }
   return toAnalysis(json);
 }

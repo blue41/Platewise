@@ -1,10 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
-import { ClaudeClient, analysisRequestBody, requestHeaders, responseText, MODELS, type Transport } from '../claude';
+import { describe, expect, it } from 'vitest';
 import { estimatePortion, rotateGrid, type DepthFrame } from '../depth';
 import { Alcohol, DRINK_PRESETS, Volume, WaterGoal, drinkItem, hydrationFactor, presetItem, resolveUnit } from '../drinks';
 import { ClaudeError } from '../errors';
 import { dayFit, ratingFromPayload } from '../foodCheck';
-import { DishPhotoSearch, decodeMenu, locate, menuKey, menuRequestBody, similarity } from '../menu';
+import { DishPhotoSearch, decodeMenu, locate, menuKey, menuUserText, similarity } from '../menu';
 import { ingredient, isDrinkOnly, nutrients, totals } from '../nutrition';
 import { analysisSchema, decodeAnalysis } from '../payload';
 import { userText } from '../prompts';
@@ -87,57 +86,11 @@ describe('model answer', () => {
 });
 
 describe('request', () => {
-  it('sends the photo, schema, effort and fallbacks', () => {
-    const body = analysisRequestBody({ model: MODELS[0], imageBase64: 'AAA', useFallbacks: true, note: ' brown rice ' });
-    expect(body.model).toBe('claude-opus-5-5');
-    expect(body.fallbacks).toBe('default');
-    expect((body.output_config as { effort: string }).effort).toBe('medium');
-    const headers = requestHeaders('k', body);
-    expect(headers['anthropic-beta']).toBe('server-side-fallback-2026-07-01');
-    expect(headers['anthropic-dangerous-direct-browser-access']).toBe('true');
-    const haiku = analysisRequestBody({ model: MODELS[2], imageBase64: 'AAA', useFallbacks: true });
-    expect(haiku.fallbacks).toBeUndefined();
-    expect(requestHeaders('k', haiku)['anthropic-beta']).toBeUndefined();
-  });
-
   it('describes the scale reference and the note', () => {
     const text = userText('fried in butter', 'log', { reference: { reference: { kind: 'card' }, at: { x: 0.25, y: 0.8 } } });
     expect(text).toContain('85.6 × 54 mm');
     expect(text).toContain('25% from the left');
     expect(text).toContain('fried in butter');
-  });
-});
-
-describe('response', () => {
-  it('maps errors, refusals and truncation', () => {
-    expect(() => responseText(401, JSON.stringify({ error: { type: 'authentication_error', message: 'bad' } }))).toThrow('rejected the API key');
-    expect(() => responseText(200, JSON.stringify({ content: [], stop_reason: 'refusal' }))).toThrow('declined');
-    expect(() => responseText(200, JSON.stringify({ content: [], stop_reason: 'max_tokens' }))).toThrow('cut off');
-    expect(responseText(200, JSON.stringify({ content: [{ type: 'thinking' }, { type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }))).toBe('b');
-  });
-});
-
-describe('client', () => {
-  const ok = { status: 200, text: JSON.stringify({ content: [{ type: 'text', text: answer([item()]) }] }), header: () => null };
-
-  it('retries 529 twice then succeeds', async () => {
-    const overloaded = { status: 529, text: JSON.stringify({ error: { type: 'overloaded_error', message: 'busy' } }), header: () => null };
-    const transport = vi.fn<Transport>().mockResolvedValueOnce(overloaded).mockResolvedValueOnce(overloaded).mockResolvedValueOnce(ok);
-    const client = new ClaudeClient('key', MODELS[0], transport, async () => {});
-    const result = await client.analyze({ imageBase64: 'AAA' });
-    expect(result.items).toHaveLength(1);
-    expect(transport).toHaveBeenCalledTimes(3);
-  });
-
-  it('drops the fallback beta when the organisation lacks it', async () => {
-    const beta = { status: 400, text: JSON.stringify({ error: { type: 'invalid_request_error', message: 'Unknown anthropic-beta header' } }), header: () => null };
-    const transport = vi.fn<Transport>().mockResolvedValueOnce(beta).mockResolvedValueOnce(ok);
-    await new ClaudeClient('key', MODELS[0], transport, async () => {}).analyze({ imageBase64: 'AAA' });
-    expect(JSON.parse(transport.mock.calls[1][1].body).fallbacks).toBeUndefined();
-  });
-
-  it('needs a key', async () => {
-    await expect(new ClaudeClient(' ', MODELS[0]).analyze({ imageBase64: 'A' })).rejects.toMatchObject({ kind: 'missingAPIKey' });
   });
 });
 
@@ -202,7 +155,7 @@ describe('menu', () => {
       { line: 2, name: ' ', description: '', photo_search: '' },
     ] }), lines);
     expect(dishes.map((d) => d.name)).toEqual(['Margherita']);
-    expect(menuRequestBody('m', lines).messages[0].content).toContain('2: Tiramisu 9');
+    expect(menuUserText(lines)).toContain('2: Tiramisu 9');
   });
 
   it('matches lines despite recognition slips', () => {

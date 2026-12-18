@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ClaudeClient, modelNamed } from '../core/claude';
 import { ClaudeError } from '../core/errors';
 import { type Box, type DishPhoto, dishId, fetchDishPhoto, fitRect, focusedDish, locate, type MenuDish, type MenuLine } from '../core/menu';
+import { readMenu as readMenuLines, viaServer } from '../lib/analyzer';
 import { demoMenu, demoMenuDishes } from '../lib/demo';
 import { loadImage } from '../lib/image';
 import { recognizeLines, scaledCanvas, warmUpOcr } from '../lib/ocr';
-import { getSettings } from '../store/settings';
 import { useCameraStream } from './CameraCapture';
 
 export type MenuSource = { kind: 'camera' } | { kind: 'photo'; image: string } | { kind: 'demo' };
@@ -154,14 +153,14 @@ export function MenuLens({ source, onClose }: { source: MenuSource; onClose: () 
     setError(undefined);
     try {
       const found =
-        source.kind === 'demo'
+        source.kind === 'demo' && !viaServer()
           ? (await new Promise((r) => setTimeout(r, 600)), demoMenuDishes(texts))
-          : await new ClaudeClient(getSettings().apiKey, modelNamed(getSettings().modelId)).readMenu(texts);
+          : await readMenuLines(texts);
       setDishes(found);
       found.forEach((d) => photos.load(d));
       setStatus(found.length ? (live ? `Found ${found.length} dishes. Hover the centre over one.` : `Found ${found.length} dishes. Tap one.`) : "Claude didn't find any dishes in this text.");
     } catch (e) {
-      setError(e instanceof ClaudeError ? e.message : String(e));
+      setError(ClaudeError.from(e).message);
     } finally {
       setReading(false);
     }

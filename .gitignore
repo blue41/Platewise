@@ -28,6 +28,7 @@ Carthage/Build/
 # Local secrets and signing material: never commit these
 .env
 .env.*
+!.env.example
 Secrets.xcconfig
 *.local.xcconfig
 *.pem
@@ -36,3 +37,9 @@ Secrets.xcconfig
 
 # Test photos for the comparison harness and its results: never committed
 TestPhotos/
+
+# Platewise server (backend/): local virtualenv and Python caches
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

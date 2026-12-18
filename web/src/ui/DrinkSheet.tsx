@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Alcohol, alcoholText, DRINK_KINDS, DRINK_LABEL, DRINK_PRESETS, drinkItem, hydrationFactor, resolveUnit, Volume } from '../core/drinks';
-import { type DrinkKind, itemNutrients, type Nutrients, nutrients, short, whole } from '../core/nutrition';
+import { type DrinkKind, type Ingredient, itemNutrients, type Nutrients, nutrients, short, whole } from '../core/nutrition';
+import type { Meal } from '../store/db';
 import { logDrink } from '../lib/logging';
 import { useSettings } from '../store/settings';
 import { Row, Section, Sheet } from './components';
@@ -31,17 +32,31 @@ function NumberRow({ label, value, unit, onChange }: { label: string; value: num
   );
 }
 
-/** Logs a drink from a preset or by hand. Every figure can be changed before saving. */
-export function DrinkSheet({ day, onClose }: { day: Date; onClose: () => void }) {
+/**
+ * Logs a drink from a preset or by hand. Every figure can be changed before saving.
+ * Reached from Advanced on the drink photo screen, where it opens on the drink just read.
+ */
+export function DrinkSheet({ day, onClose, starting, isSample = false, onSaved }: {
+  day: Date;
+  onClose: () => void;
+  /** A drink to start from, as when coming from a photo. Starts on Custom with its own figures. */
+  starting?: Ingredient;
+  isSample?: boolean;
+  onSaved?: (meal: Meal) => void;
+}) {
   const unit = resolveUnit(useSettings().volumeUnit);
   const start = DRINK_PRESETS[2];
-  const [presetId, setPresetId] = useState(start.id);
-  const [name, setName] = useState(start.name);
-  const [kind, setKind] = useState<DrinkKind>(start.kind);
-  const [amount, setAmount] = useState(Math.round(Volume.fromMl(unit, start.servingMl)));
-  const [per100, setPer100] = useState<Nutrients>(start.per100Ml);
-  const [abv, setAbv] = useState(Alcohol.abvPercent(start.per100Ml.alcoholG));
-  const [hydration, setHydration] = useState(hydrationFactor(start.kind) * 100);
+  const [presetId, setPresetId] = useState(starting ? CUSTOM : start.id);
+  const [name, setName] = useState(starting?.name ?? start.name);
+  const [kind, setKind] = useState<DrinkKind>(starting?.drink ?? start.kind);
+  const [amount, setAmount] = useState(() => {
+    const ml = starting?.grams ?? start.servingMl;
+    return unit === 'ml' ? Math.round(ml) : Math.round(Volume.fromMl(unit, ml) * 10) / 10;
+  });
+  const [per100, setPer100] = useState<Nutrients>(starting?.per100g ?? start.per100Ml);
+  const [abv, setAbv] = useState(Math.round(Alcohol.abvPercent((starting?.per100g ?? start.per100Ml).alcoholG) * 10) / 10);
+  // For a drink, the hydration credit per 100 mL is its percentage.
+  const [hydration, setHydration] = useState(starting ? starting.per100g.hydrationMl : hydrationFactor(start.kind) * 100);
   const [saving, setSaving] = useState(false);
 
   const pick = (id: string) => {
@@ -82,7 +97,11 @@ export function DrinkSheet({ day, onClose }: { day: Date; onClose: () => void })
           data-testid="save-drink"
           onClick={async () => {
             setSaving(true);
-            if (await logDrink(item, day)) onClose();
+            const meal = await logDrink(item, day, { isSample });
+            if (meal) {
+              onSaved?.(meal);
+              onClose();
+            }
             setSaving(false);
           }}
         >

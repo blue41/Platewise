@@ -1,5 +1,6 @@
+import type { DrinkReading } from '../core/drinkPhoto';
 import type { PortionGeometry } from '../core/depth';
-import { drinkItem } from '../core/drinks';
+import { DRINK_PRESETS, drinkItem } from '../core/drinks';
 import { assessment } from '../core/foodCheck';
 import { type MealAnalysis, ingredient, nutrients } from '../core/nutrition';
 import type { MenuDish, MenuLine } from '../core/menu';
@@ -195,4 +196,18 @@ export function demoMenu(): { image: string; lines: MenuLine[]; width: number; h
     y += height;
   });
   return { image: c.toDataURL('image/jpeg', 0.9), lines, width: W, height: H };
+}
+
+/** A canned reading of the drawn iced latte, for the drink photo screen without the server. */
+export async function demoDrinkReading(): Promise<DrinkReading> {
+  await new Promise((r) => setTimeout(r, 700));
+  return {
+    isDrink: true,
+    name: 'Iced latte',
+    preset: DRINK_PRESETS.find((p) => p.id === 'latte')!,
+    container: 'glass',
+    volumeMl: 350,
+    confidence: 'medium',
+    note: 'A tall glass, about three-quarters liquid and the rest ice.',
+  };
 }

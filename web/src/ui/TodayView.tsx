@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRINK_ICON, resolveUnit, standardDrinksText, Volume, WaterGoal } from '../core/drinks';
 import type { AnalysisPurpose } from '../core/foodCheck';
 import { newId, short, sum, totals, whole } from '../core/nutrition';
-import { forceDemo, type MealDraft } from '../lib/analyzer';
-import { demoDrinkImage, demoMealImage, DEMO_GEOMETRY } from '../lib/demo';
+import { again, loggedText, recentDrinks } from '../core/drinkPhoto';
+import { forceDemo, type MealDraft, readDrinkPhoto, viaServer } from '../lib/analyzer';
+import { serverStatus, type ServerStatus } from '../lib/api';
+import { demoDrinkImage, demoDrinkReading, demoMealImage, DEMO_GEOMETRY } from '../lib/demo';
 import { fileToDataUrl } from '../lib/image';
 import { captureUrl, isIPhone, isStandalone, type LidarHandoff } from '../lib/lidarHandoff';
-import { logWater, removeEntry } from '../lib/logging';
+import { logDrink, logWater, removeEntry } from '../lib/logging';
 import { addDays, counted, type Meal, mealTotals, sameDay, startOfDay } from '../store/db';
 import { activityFor, budget, useHealth } from '../store/health';
 import { useSettings } from '../store/settings';
@@ -14,12 +16,29 @@ import { AnalysisSheet } from './AnalysisSheet';
 import { CameraCapture } from './CameraCapture';
 import { ActionMenu, COLORS, Macros, MinorStat, Row, Section, Tag } from './components';
 import { DepthCapture, useDepthSupport } from './DepthCapture';
-import { DrinkSheet } from './DrinkSheet';
+import { DrinkPhotoSheet } from './DrinkPhotoSheet';
 import { HealthBanner } from './HealthBanner';
 import { MealDetail } from './MealDetail';
 import type { MenuSource } from './MenuLens';
 
 const coarsePointer = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
+/** How long "Logged … · Undo" stays up. Development builds take ?undoSeconds=60 for screenshots. */
+const undoMs = () => {
+  const asked = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('undoSeconds')) : 0;
+  return asked > 0 ? asked * 1000 : 8000;
+};
+
+interface DrinkPhoto {
+  image: string;
+  isSample: boolean;
+}
+
+interface LoggedNotice {
+  id: number;
+  meal: Meal;
+  text: string;
+}
 
 export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff }: {
   meals: Meal[];
@@ -33,7 +52,10 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
   const [day, setDay] = useState(() => startOfDay(new Date()));
   const [draft, setDraft] = useState<MealDraft>();
   const [detail, setDetail] = useState<Meal>();
-  const [drinkSheet, setDrinkSheet] = useState(false);
+  const [drinkPhoto, setDrinkPhoto] = useState<DrinkPhoto>();
+  const [drinkCamera, setDrinkCamera] = useState(false);
+  const [notice, setNotice] = useState<LoggedNotice>();
+  const [server, setServer] = useState<ServerStatus | 'unreachable'>();
   const [customWater, setCustomWater] = useState<string>();
   const [camera, setCamera] = useState<AnalysisPurpose>();
   const [depthCapture, setDepthCapture] = useState<AnalysisPurpose>();
@@ -41,6 +63,7 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
   const libraryInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const menuInput = useRef<HTMLInputElement>(null);
+  const drinkInput = useRef<HTMLInputElement>(null);
   const depthSupported = useDepthSupport();
   const [handoffNote, setHandoffNote] = useState<string>();
 
@@ -67,6 +90,26 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
     }, 1800);
   };
 
+  // Whether the Platewise server is there and has a Claude key, for the banner.
+  useEffect(() => {
+    if (forceDemo()) return;
+    serverStatus().then((s) => setServer(s ?? 'unreachable'));
+  }, []);
+
+  // Development builds: ?drinkPhoto=demo opens the drink photo screen on the drawn sample, read by the server.
+  useEffect(() => {
+    if (import.meta.env.DEV && new URLSearchParams(location.search).get('drinkPhoto') === 'demo') {
+      setDrinkPhoto({ image: demoDrinkImage(), isSample: true });
+    }
+  }, []);
+
+  // "Logged … · Undo" goes away by itself.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice((n) => (n?.id === notice.id ? undefined : n)), undoMs());
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   const isToday = sameDay(day, new Date());
   const dayMeals = useMemo(() => meals.filter((m) => sameDay(m.date, day)), [meals, day]);
   const dayTotals = sum(counted(dayMeals).map(mealTotals));
@@ -74,6 +117,29 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
   const dayBudget = budget(settings.calorieGoal, activity?.activeKcal, settings.healthEnabled && settings.addActiveToGoal);
   const unit = resolveUnit(settings.volumeUnit);
   const drinks = dayMeals.filter((m) => m.kind === 'drink');
+  // Up to five drinks from the last two weeks, for logging again in one tap. Plain water in a
+  // quick-add size is left out: the buttons above already do that.
+  const recents = useMemo(() => {
+    const quickAdds = Volume.quickAdds(unit).map((a) => Volume.toMl(unit, a));
+    const logged = meals.filter((m) => m.kind === 'drink' && !m.isSample && m.items[0]).map((m) => ({ item: m.items[0], date: m.date }));
+    return recentDrinks(logged, Date.now(), (i) => i.drink === 'water' && i.name === 'Water' && quickAdds.some((q) => Math.abs(q - i.grams) < 0.5));
+  }, [meals, unit]);
+
+  const announce = (meal: Meal | undefined) => {
+    const item = meal?.items[0];
+    if (!meal || !item) return;
+    setNotice({ id: Date.now(), meal, text: loggedText(item, unit) });
+  };
+  const undo = async (n: LoggedNotice) => {
+    setNotice(undefined);
+    await removeEntry(n.meal, 'Undoing this drink');
+  };
+
+  /** The water card's Photo button: the camera, with the library one tap away. */
+  const startDrinkPhoto = () => {
+    if (coarsePointer()) drinkInput.current?.click();
+    else setDrinkCamera(true);
+  };
   const foods = dayMeals.filter((m) => m.kind !== 'drink');
 
   const startDraft = (image: string, source: MealDraft['source'], p: AnalysisPurpose, geometry?: MealDraft['geometry']) =>
@@ -124,15 +190,26 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
       </header>
       <h1 className="large-title">{isToday ? 'Today' : day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
 
-      {!settings.apiKey && !forceDemo() && (
+      {server && server !== 'unreachable' && !server.configured && (
         <Section>
-          <button className="banner-button" onClick={openSettings}>
-            <span className="banner-icon">🔑</span>
+          <div className="banner" role="status">
+            <span className="banner-icon" aria-hidden>ℹ️</span>
             <span>
-              <span className="strong">Add your Claude API key</span>
-              <span className="muted small block">Needed to analyse your own photos. You can try the demo meal without one.</span>
+              <span className="strong">Photo analysis isn't set up yet</span>
+              <span className="muted small block">The Platewise server has no Claude key. Quick-add water and the demos still work.</span>
             </span>
-          </button>
+          </div>
+        </Section>
+      )}
+      {server === 'unreachable' && (
+        <Section>
+          <div className="banner" role="status">
+            <span className="banner-icon" aria-hidden>⚠️</span>
+            <span>
+              <span className="strong">Can't reach the Platewise server</span>
+              <span className="muted small block">Photos can't be analysed right now. Quick-add water and the demos still work.</span>
+            </span>
+          </div>
         </Section>
       )}
 
@@ -156,15 +233,29 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
               ? `${Volume.text(unit, WaterGoal.remainingMl(dayTotals.hydrationMl, settings.waterGoalMl))} to go`
               : 'Goal reached'}
           </div>
-          <div className="button-row">
+          {/* Photo first and full width: it is the way to log anything that isn't plain water. */}
+          <button className="photo-button" onClick={startDrinkPhoto} aria-label="Log a drink by photo" data-testid="drink-photo">
+            <span aria-hidden>📷</span> Photo
+          </button>
+          <div className="water-buttons">
             {Volume.quickAdds(unit).map((a) => (
-              <button key={a} className="bordered water-tint" data-testid={`add-water-${a}`} onClick={() => logWater(Volume.toMl(unit, a), day)}>
+              <button key={a} className="bordered water-tint big-button" data-testid={`add-water-${a}`} aria-label={`Add ${a} ${Volume.symbol(unit)} of water`}
+                onClick={async () => announce(await logWater(Volume.toMl(unit, a), day))}>
                 +{a} {Volume.symbol(unit)}
               </button>
             ))}
-            <button className="bordered water-tint" onClick={() => setCustomWater('')}>Custom</button>
-            <button className="bordered water-tint" onClick={() => setDrinkSheet(true)} data-testid="log-drink">Drink</button>
+            <button className="bordered water-tint big-button" onClick={() => setCustomWater('')} aria-label="Add a custom amount of water">Custom</button>
           </div>
+          {recents.length > 0 && (
+            <div className="chip-row" role="group" aria-label="Recent drinks" data-testid="recent-drinks">
+              {recents.map((item) => (
+                <button key={item.id} className="chip" aria-label={`Log ${Volume.text(unit, item.grams)} of ${item.name} again`}
+                  onClick={async () => announce(await logDrink(again(item), day))}>
+                  <span aria-hidden>{DRINK_ICON[item.drink ?? 'other']}</span> {item.name} · {Volume.text(unit, item.grams)}
+                </button>
+              ))}
+            </div>
+          )}
           <hr />
           <div className="spread small">
             <MinorStat label="Caffeine" value={`${whole(dayTotals.caffeineMg)} mg`} />
@@ -227,6 +318,12 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
         )}
       </Section>
 
+      {notice && (
+        <div className="undo-toast" role="status" data-testid="logged-toast">
+          <span><span aria-hidden>✓</span> {notice.text}</span>
+          <button className="toast-undo" onClick={() => undo(notice)} data-testid="undo">Undo</button>
+        </div>
+      )}
       <div className="bottom-buttons">
         <ActionMenu
           className="check-button"
@@ -240,12 +337,24 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
             ...photoActions('log'),
             { label: 'Try a Demo Meal', icon: '✨', testId: 'demo-meal', onSelect: () => startDraft(demoMealImage(), 'demo', 'log', DEMO_GEOMETRY) },
             { label: 'Try a Demo Drink', icon: '🥤', testId: 'demo-drink', onSelect: () => startDraft(demoDrinkImage(), 'demoDrink', 'log') },
-            { label: 'Log a Drink', icon: '💧', onSelect: () => setDrinkSheet(true) },
           ]}
         />
       </div>
 
       <input ref={libraryInput} type="file" accept="image/*" hidden onChange={onFile('library')} />
+      {/* No capture attribute: the phone offers its camera and its photo library. */}
+      <input
+        ref={drinkInput}
+        type="file"
+        accept="image/*"
+        hidden
+        data-testid="drink-file"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) setDrinkPhoto({ image: await fileToDataUrl(file), isSample: false });
+        }}
+      />
       <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={onFile('camera')} />
       <input
         ref={menuInput}
@@ -293,7 +402,33 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
         />
       )}
       {detail && <MealDetail meal={meals.find((m) => m.id === detail.id) ?? detail} onClose={() => setDetail(undefined)} />}
-      {drinkSheet && <DrinkSheet day={day} onClose={() => setDrinkSheet(false)} />}
+      {drinkCamera && (
+        <CameraCapture
+          onCancel={() => setDrinkCamera(false)}
+          onLibrary={() => {
+            setDrinkCamera(false);
+            drinkInput.current?.click();
+          }}
+          onCapture={(image) => {
+            setDrinkCamera(false);
+            setDrinkPhoto({ image, isSample: false });
+          }}
+        />
+      )}
+      {drinkPhoto && (
+        <DrinkPhotoSheet
+          image={drinkPhoto.image}
+          day={day}
+          isSample={drinkPhoto.isSample}
+          read={drinkPhoto.isSample && !viaServer() ? demoDrinkReading : readDrinkPhoto}
+          onLogged={announce}
+          onRetake={() => {
+            setDrinkPhoto(undefined);
+            startDrinkPhoto();
+          }}
+          onClose={() => setDrinkPhoto(undefined)}
+        />
+      )}
       {handoffNote && (
         <div className="alert" role="alertdialog">
           <div className="alert-box">

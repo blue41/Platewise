@@ -21,7 +21,7 @@ type Phase =
   | { kind: 'analyzing' }
   | { kind: 'ready' }
   | { kind: 'notFood'; summary: string }
-  | { kind: 'failed'; message: string; needsKey: boolean };
+  | { kind: 'failed'; message: string; retryable: boolean };
 
 const emptyAnalysis: MealAnalysis = { isFood: true, dishName: '', summary: '', confidence: 'medium', portionNotes: '', items: [] };
 
@@ -82,8 +82,8 @@ export function AnalysisSheet(props: {
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        const error = e instanceof ClaudeError ? e : ClaudeError.network(e instanceof Error ? e.message : String(e));
-        setPhase({ kind: 'failed', message: error.message, needsKey: error.needsKey });
+        const error = ClaudeError.from(e);
+        setPhase({ kind: 'failed', message: error.message, retryable: error.retryable });
       });
     return () => {
       cancelled = true;
@@ -211,8 +211,9 @@ export function AnalysisSheet(props: {
       {phase.kind === 'failed' && (
         <Section>
           <p className="tint-red" role="alert">⚠ {phase.message}</p>
-          {phase.needsKey && <button className="link-button" onClick={props.openSettings}>Add API Key</button>}
-          <button className="link-button" onClick={rerun}>Try Again</button>
+          <p className="muted small">Nothing was logged.</p>
+          {phase.retryable && <button className="link-button" onClick={rerun}>Try Again</button>}
+          <button className="link-button" onClick={props.onClose}>Close</button>
         </Section>
       )}
 

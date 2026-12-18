@@ -51,25 +51,15 @@ export function menuSchema() {
   };
 }
 
-export function menuRequestBody(modelId: string, lines: string[]) {
-  return {
-    model: modelId,
-    max_tokens: MENU_MAX_TOKENS,
-    system: MENU_SYSTEM,
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: menuSchema() } },
-    messages: [{ role: 'user', content: menuUserText(lines) }],
-  };
-}
-
 /** Reads the answer, dropping dishes that point at a missing line, have no name, or repeat a line. */
 export function decodeMenu(text: string, lines: string[]): MenuDish[] {
   let json: Record<string, unknown>;
   try {
     json = extractJson(text);
   } catch {
-    throw ClaudeError.malformed('The reply did not match the expected format.');
+    throw ClaudeError.malformed();
   }
-  if (!Array.isArray(json.dishes)) throw ClaudeError.malformed('The reply did not match the expected format.');
+  if (!Array.isArray(json.dishes)) throw ClaudeError.malformed();
   const seen = new Set<number>();
   const dishes: MenuDish[] = [];
   for (const d of json.dishes as Record<string, unknown>[]) {

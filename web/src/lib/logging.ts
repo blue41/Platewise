@@ -70,14 +70,15 @@ export function mealFromAnalysis(a: MealAnalysis, day: Date, extras: Partial<Mea
   };
 }
 
-/** Saves one drink to the day on screen. */
-export async function logDrink(item: Ingredient, day: Date, isSample = false): Promise<boolean> {
-  if (!(item.grams > 0)) return false;
+/** Saves one drink to the day on screen. Returns the entry, or undefined (after reporting it) when the save fails. */
+export async function logDrink(item: Ingredient, day: Date, options: { isSample?: boolean; photo?: string } = {}): Promise<Meal | undefined> {
+  if (!(item.grams > 0)) return undefined;
   const meal: Meal = {
     id: newId(), date: dateForEntry(day), dishName: item.name, summary: '', confidence: 'high', portionNotes: '',
-    items: [item], isSample, kind: 'drink',
+    items: [item], isSample: options.isSample ?? false, kind: 'drink',
+    ...(options.photo ? { photo: options.photo } : {}),
   };
-  return saveEntry(meal, 'Logging this drink');
+  return (await saveEntry(meal, 'Logging this drink')) ? meal : undefined;
 }
 
 /** The quick-add buttons: plain water. */

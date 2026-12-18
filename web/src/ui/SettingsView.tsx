@@ -34,7 +34,6 @@ function Toggle({ label, checked, onChange, testId }: { label: string; checked: 
 export function SettingsView({ meals }: { meals: Meal[] }) {
   const s = useSettings();
   const health = useHealth();
-  const [keyDraft, setKeyDraft] = useState('');
   const [pasted, setPasted] = useState('');
   const [importMessage, setImportMessage] = useState<string>();
   const [backupMessage, setBackupMessage] = useState<string>();
@@ -46,31 +45,7 @@ export function SettingsView({ meals }: { meals: Meal[] }) {
     <div className="screen">
       <h1 className="large-title">Settings</h1>
 
-      <Section
-        title="Claude API Key"
-        footer="Create a key in the Claude Console at platform.claude.com. It is kept in this browser's storage and sent only to api.anthropic.com. Each photo you analyse is billed to this key. Don't save it on a shared computer."
-      >
-        {s.apiKey ? (
-          <>
-            <p className="tint-green">✔ API key saved in this browser</p>
-            <button className="link-button destructive" onClick={() => updateSettings({ apiKey: '' })}>Remove Key</button>
-          </>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (keyDraft.trim()) updateSettings({ apiKey: keyDraft.trim() });
-              setKeyDraft('');
-            }}
-          >
-            <input type="password" className="row-input full" autoComplete="off" placeholder="Paste your API key" value={keyDraft}
-              onChange={(e) => setKeyDraft(e.target.value)} data-testid="api-key" aria-label="Claude API key" />
-            <button className="link-button" type="submit" disabled={!keyDraft.trim()}>Save Key</button>
-          </form>
-        )}
-      </Section>
-
-      <Section title="Analysis" footer={`${modelNamed(s.modelId).blurb}.`}>
+      <Section title="Analysis" footer={`${modelNamed(s.modelId).blurb}. Photos are analysed by Claude through the Platewise server, which holds the Claude key: nothing to set up in this browser.`}>
         <label className="row">
           <span className="row-label">Model</span>
           <select value={s.modelId} onChange={(e) => updateSettings({ modelId: e.target.value })}>
@@ -210,8 +185,8 @@ export function SettingsView({ meals }: { meals: Meal[] }) {
       </Section>
 
       <Section title="About">
-        <p className="muted small">🔒 Photos you analyse, any depth measurements, any scale reference and any note are sent to Anthropic's API. Your meal log and anything read from Apple Health stay in this browser, apart from the entries you send to Health.</p>
-        <p className="muted small">📜 Menu Lens reads a menu's text in this browser and sends that text, not the picture, to Anthropic to find the dishes. Dish names are then looked up on Wikipedia for photos.</p>
+        <p className="muted small">🔒 Photos you analyse, any depth measurements, any scale reference and any note go to the Platewise server, which sends them to Anthropic's API for analysis and keeps nothing. Your meal log and anything read from Apple Health stay in this browser, apart from the entries you send to Health.</p>
+        <p className="muted small">📜 Menu Lens reads a menu's text in this browser and sends that text, not the picture, through the Platewise server to Anthropic to find the dishes. Dish names are then looked up on Wikipedia for photos.</p>
         <p className="muted small">ℹ️ Nutrition figures are estimates made from a photo. They are not medical advice.</p>
       </Section>
     </div>

@@ -41,7 +41,7 @@ export function grabFrame(video: HTMLVideoElement): HTMLCanvasElement {
   return canvas;
 }
 
-export function CameraCapture({ onCapture, onCancel }: { onCapture: (dataUrl: string) => void; onCancel: () => void }) {
+export function CameraCapture({ onCapture, onCancel, onLibrary }: { onCapture: (dataUrl: string) => void; onCancel: () => void; onLibrary?: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const { error, ready } = useCameraStream(video);
   return (
@@ -56,7 +56,7 @@ export function CameraCapture({ onCapture, onCancel }: { onCapture: (dataUrl: st
           disabled={!ready}
           onClick={() => video.current && onCapture(grabFrame(video.current).toDataURL('image/jpeg', 0.9))}
         />
-        <span className="bar-button" />
+        {onLibrary ? <button className="bar-button light" onClick={onLibrary}>Library</button> : <span className="bar-button" />}
       </div>
     </div>
   );
