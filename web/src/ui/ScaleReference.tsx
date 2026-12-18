@@ -1,3 +1,4 @@
+import { REFERENCE_LABEL_MAX_CHARS } from '../core/prompts';
 import { COINS, type CoinId, type MarkedReference, type ScaleReference } from '../core/prompts';
 import { updateSettings, useSettings } from '../store/settings';
 
@@ -61,7 +62,7 @@ export function ScaleReferencePicker({ value, onChange }: { value?: MarkedRefere
       )}
       {value?.reference.kind === 'custom' && (
         <div className="inline-fields">
-          <input placeholder="What is it? e.g. fork" value={value.reference.label} aria-label="Reference object"
+          <input placeholder="What is it? e.g. fork" value={value.reference.label} aria-label="Reference object" maxLength={REFERENCE_LABEL_MAX_CHARS}
             onChange={(e) => value.reference.kind === 'custom' && set({ ...value.reference, label: e.target.value })} />
           <label className="inline-field">
             Length

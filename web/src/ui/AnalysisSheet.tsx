@@ -1,3 +1,4 @@
+import { NOTE_MAX_CHARS } from '../core/prompts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClaudeError } from '../core/errors';
 import { dayFit } from '../core/foodCheck';
@@ -129,6 +130,7 @@ export function AnalysisSheet(props: {
       <textarea
         className="note"
         rows={2}
+        maxLength={NOTE_MAX_CHARS}
         placeholder={'e.g. "it\'s brown rice and I fried it in butter"'}
         value={note}
         onChange={(e) => setNote(e.target.value)}

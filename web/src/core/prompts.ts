@@ -16,6 +16,10 @@ export type ScaleReference =
   | { kind: 'plate'; diameterCm: number }
   | { kind: 'custom'; label: string; sizeCm: number };
 
+/** Longest note and reference name the sheets accept, so a request always fits the server's text limit. */
+export const NOTE_MAX_CHARS = 1000;
+export const REFERENCE_LABEL_MAX_CHARS = 60;
+
 export interface MarkedReference {
   reference: ScaleReference;
   /** Where the user tapped it, 0 to 1 from the photo's top left. */

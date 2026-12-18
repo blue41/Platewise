@@ -80,3 +80,24 @@ describe('settings', () => {
     expect(parseSettings('[1,2]').settings.waterGoalMl).toBe(2000);
   });
 });
+
+describe('request text fits the server limit', () => {
+  it('stays under max_text_chars with depth, a marked reference and the longest note', async () => {
+    const { userText, NOTE_MAX_CHARS, REFERENCE_LABEL_MAX_CHARS } = await import('../prompts');
+    const { drinkPhotoUserText } = await import('../drinkPhoto');
+    const { claudeContract } = await import('../contract');
+    const grid = Array.from({ length: 8 }, (_, r) => Array.from({ length: 8 }, (_, c) => ((r + c) % 5 === 0 ? -1 : 12.3 + r + c / 10)));
+    const geometry = {
+      cameraDistanceCm: 41.7, tiltDegrees: 38.2, sceneWidthCm: 48.3, sceneHeightCm: 36.4, raisedAreaCm2: 512.6,
+      maxHeightCm: 9.8, raisedVolumeMl: 1234.5, heightGridCm: grid, depthCoverage: 0.87, source: 'webxr' as const,
+    };
+    const reference = { reference: { kind: 'custom' as const, label: 'x'.repeat(REFERENCE_LABEL_MAX_CHARS), sizeCm: 17.5 }, at: { x: 0.42, y: 0.77 } };
+    const note = 'n'.repeat(NOTE_MAX_CHARS);
+    const limits = claudeContract().requests;
+    for (const purpose of ['log', 'check'] as const) {
+      const text = userText(note, purpose, { geometry, reference });
+      expect(text.length).toBeLessThanOrEqual(limits[purpose === 'log' ? 'meal' : 'check'].max_text_chars);
+    }
+    expect(drinkPhotoUserText(geometry).length).toBeLessThanOrEqual(limits.drink.max_text_chars);
+  });
+});
