@@ -63,6 +63,49 @@ ANTHROPIC_API_KEY=placeholder PLATEWISE_UPSTREAM_URL=http://127.0.0.1:8799 \
 curl -X POST localhost:8799/__scenario -d '{"drink": "none"}'   # or {"error": true}, {"delay": 3}
 ```
 
+## Server-side depth
+
+For photos without LiDAR (iPhone Safari, desktop, most Android phones), the
+server estimates metric depth from the photo, and the web app turns it into
+portion measurements with the same code it uses for phone depth
+(`web/src/core/depth.ts`). The result goes to Claude with the photo.
+
+- `POST /api/depth` takes `{"image", "focal_35mm"?, "reference"?: {"size_cm", "at": {"x", "y"}}}`.
+  It returns a 256 px depth map (uint16 mm, base64) with its intrinsics, and
+  whether a scale reference calibrated it.
+- **Focal length:** the web app reads it from the original photo's EXIF; without it the server assumes a phone's main camera (26 mm equivalent).
+- **Calibration:** when a scale reference is marked on the photo, the server finds that object around the mark, measures it in 3D and rescales the depth. It refuses implausible fits (region too small or large, off the edge, or a scale outside 0.6–1.67).
+- **Limits:** one estimate at a time. Each request is answered within 4.5 s or returns a `depth_*` error code. The browser gives up after 5 s in any case and sizes the meal by eye, with "Estimated without depth".
+- **Cache:** the last 8 photos are kept briefly, so re-asking with a scale reference is quick.
+- **Pluggable:** a provider implements `platewise_api/depth/base.py:DepthProvider`. `PLATEWISE_DEPTH` picks one:
+  - `da3` (default): the local model below.
+  - `stub`: synthetic depth, a clearly labelled test double for demos without the runtime.
+  - `off`: no depth.
+- **Testing knob:** `PLATEWISE_DEPTH_TEST_DELAY_S` slows every estimate, to see the timeout fallback.
+- **The model's name never reaches the browser.** Health reports only `depth: ready | loading | off | unavailable`.
+
+The model runtime lives in its own venv, so the tests and a no-depth server
+never install torch. The model is Depth Anything 3, metric large: Hugging Face
+`depth-anything/DA3METRIC-LARGE`, Apache-2.0, about 1.3 GB.
+
+```bash
+cd backend
+python3.13 -m venv .venv-depth
+PIP_CACHE_DIR=.cache/pip .venv-depth/bin/pip install -r requirements-depth.txt
+PIP_CACHE_DIR=.cache/pip .venv-depth/bin/pip install --no-deps --ignore-requires-python \
+  "git+https://github.com/ByteDance-Seed/Depth-Anything-3@3d835ec1a5802d64a8b8b15f817a1ab54809bfe4"
+HF_HOME=.models .venv-depth/bin/python -m platewise_api.depth.setup     # weights into backend/.models
+HF_HOME=.models PLATEWISE_DEPTH=da3 .venv-depth/bin/uvicorn --factory platewise_api.app:app --host 127.0.0.1 --port 8787
+HF_HOME=.models .venv-depth/bin/python -m pytest tests/test_depth_model.py   # the real model (opt-in)
+```
+
+- `.venv-depth/`, `.models/`, `.cache/` and `.vendor/` are all gitignored.
+- The model package is installed without its own dependency list, which pulls in video, mesh and CUDA extras inference doesn't use.
+- `--ignore-requires-python` is needed because the package declares `<=3.13`, which pip reads as excluding 3.13.x.
+- At request time the server never downloads anything (`HF_HUB_OFFLINE`).
+- Warm-up runs at startup, so the first user photo is fast.
+- On an M4 Pro (Apple GPU), the model is ready about 4 s after start. The whole depth step (shrink, upload, estimate, measurements) takes about 0.22 s p50 and 0.36 s p95. See `eval/depth/` for the benchmark and the paired-photo accuracy eval.
+
 ## Before it is reachable by anyone else
 
 It listens on 127.0.0.1 only. It has no sign-in and no rate limit, so anyone

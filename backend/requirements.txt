@@ -3,3 +3,6 @@ anthropic==2.22.0
 fastapi==0.168.3
 uvicorn==0.58.0
 python-dotenv==1.2.4
+# Image decoding and depth calibration (no model runtime here: see requirements-depth.txt)
+numpy==2.2.6
+pillow==13.0.0

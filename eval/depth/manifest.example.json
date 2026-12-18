@@ -1,0 +1,29 @@
+{
+  "note": "Copy to eval/depth/pairs/manifest.json (git ignores pairs/) and fill in one entry per plate, bowl or drink.",
+  "items": [
+    {
+      "id": "01-pasta-plate",
+      "kind": "plate",
+      "photo": "01-camera.jpg",
+      "lidar_geometry": "01-lidar.json",
+      "lidar_estimate": { "grams": 410 },
+      "truth": { "weight_g": 385 },
+      "reference": { "kind": "card", "at": { "x": 0.78, "y": 0.66 } }
+    },
+    {
+      "id": "02-oatmeal-bowl",
+      "kind": "bowl",
+      "photo": "02-camera.jpg",
+      "lidar_geometry": "02-lidar.json",
+      "lidar_estimate": { "grams": 300 }
+    },
+    {
+      "id": "03-iced-latte",
+      "kind": "drink",
+      "photo": "03-camera.jpg",
+      "lidar_geometry": "03-lidar.json",
+      "lidar_estimate": { "volume_ml": 350 },
+      "truth": { "volume_ml": 330 }
+    }
+  ]
+}

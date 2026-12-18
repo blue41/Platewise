@@ -43,3 +43,12 @@ backend/.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Server-side depth (backend/): model runtime venv, vendored source, weights and caches
+backend/.venv-depth/
+backend/.vendor/
+backend/.models/
+backend/.cache/
+
+# Paired photos for the depth eval (personal photos; never committed)
+eval/depth/pairs/

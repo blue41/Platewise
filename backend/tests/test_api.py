@@ -22,7 +22,7 @@ DUMMY_KEY = "test-placeholder-not-a-key"
 
 
 def settings(**over) -> Settings:
-    base = dict(api_key=DUMMY_KEY, upstream_url="http://127.0.0.1:9", max_retries=0, timeout_s=5.0, max_body_bytes=1_000_000)
+    base = dict(api_key=DUMMY_KEY, upstream_url="http://127.0.0.1:9", max_retries=0, timeout_s=5.0, max_body_bytes=1_000_000, depth="off")
     base.update(over)
     return Settings(**base)
 
@@ -73,8 +73,8 @@ def meal_body(**over):
 
 
 def test_health_says_whether_a_key_is_set():
-    assert app_with(StubClient()).get("/api/health").json() == {"ok": True, "configured": True}
-    assert app_with(None).get("/api/health").json() == {"ok": True, "configured": False}
+    assert app_with(StubClient()).get("/api/health").json() == {"ok": True, "configured": True, "depth": "off"}
+    assert app_with(None).get("/api/health").json() == {"ok": True, "configured": False, "depth": "off"}
 
 
 def test_no_key_means_not_configured_and_no_request():
