@@ -251,7 +251,6 @@ export function DepthSummary({ geometry: g }: { geometry: PortionGeometry }) {
   );
 }
 
-export const depthLabel = (g: PortionGeometry) => (g.source === 'webxr' ? 'Depth sized' : 'LiDAR sized');
 
 /** Draws the height grid over the photo: warmer and more opaque means taller. */
 export function HeightMapOverlay({ geometry }: { geometry: PortionGeometry }) {

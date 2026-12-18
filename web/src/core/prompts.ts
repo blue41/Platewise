@@ -83,7 +83,9 @@ export function depthText(g: PortionGeometry): string {
   const lines = [
     g.source === 'webxr'
       ? "Depth measurements for this photo, taken with the phone's AR depth sensing (ARCore). They are rougher than LiDAR, perhaps 20 to 30 percent:"
-      : 'LiDAR measurements for this photo, taken on the phone:',
+      : g.source === 'server'
+        ? `Depth estimated from this photo alone by a depth model on the server (no depth sensor). Treat it as rough, perhaps 20 to 30 percent off, and weigh it against what you can see; if it clearly contradicts the photo, trust the photo.${g.calibrated ? ' It has already been scaled to the scale reference the user marked, so do not rescale it again.' : ''}`
+        : 'LiDAR measurements for this photo, taken on the phone:',
   ];
   lines.push(`- The camera was ${fmt(g.cameraDistanceCm)} cm from the table surface, tilted ${fmt(g.tiltDegrees)} degrees away from looking straight down.`);
   if (g.sceneWidthCm > 0 && g.sceneHeightCm > 0) {

@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import type { PortionGeometry } from '../core/depth';
+import { depthBadge, WITHOUT_DEPTH_NOTE } from '../core/serverDepth';
+import type { DepthOutcome } from '../lib/serverDepth';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { alcoholText, DRINK_LABEL, resolveUnit, Volume, WATER, presetItem } from '../core/drinks';
 import { type DrinkReading, DrinkDraft, containerNoun, midSentence } from '../core/drinkPhoto';
 import { ClaudeError } from '../core/errors';
@@ -18,13 +21,15 @@ type Phase =
   | { kind: 'failed'; message: string; retryable: boolean };
 
 /** Where the reading comes from: the server, or (for samples) a canned answer. */
-export type DrinkReader = (image: string) => Promise<DrinkReading>;
+export type DrinkReader = (image: string, geometry?: PortionGeometry) => Promise<DrinkReading>;
+/** Server depth for the photo; left out for samples and when depth is switched off. */
+export type DrinkMeasurer = (image: string) => Promise<DepthOutcome>;
 
 /**
  * The confirm screen for a drink logged by photo. Nothing on it is typed: the
  * size and the type are changed by tapping, and Log saves it.
  */
-export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrinkPhoto, onLogged, onRetake, onClose }: {
+export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrinkPhoto, measure, onLogged, onRetake, onClose }: {
   /** Data URL of the photo. */
   image: string;
   /** The day on screen; the drink is logged to it. */
@@ -32,6 +37,7 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
   /** Canned answers are saved as sample data. */
   isSample?: boolean;
   read?: DrinkReader;
+  measure?: DrinkMeasurer;
   onLogged: (meal: Meal) => void;
   onRetake: () => void;
   onClose: () => void;
@@ -41,11 +47,24 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
   const [attempt, setAttempt] = useState(1);
   const [advanced, setAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [depth, setDepth] = useState<DepthOutcome>();
+  const depthRun = useRef<{ image: string; outcome: Promise<DepthOutcome> } | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
     setPhase({ kind: 'reading' });
-    read(image)
+    (async () => {
+      let geometry: PortionGeometry | undefined;
+      if (measure) {
+        // At most 5 s; without depth the drink is still read and can be logged.
+        if (depthRun.current?.image !== image) depthRun.current = { image, outcome: measure(image) };
+        const outcome = await depthRun.current.outcome;
+        if (cancelled) throw new Error('cancelled');
+        setDepth(outcome);
+        geometry = outcome.geometry;
+      }
+      return read(image, geometry);
+    })()
       .then((reading) => {
         if (cancelled) return;
         setPhase(reading.isDrink ? { kind: 'ready', drink: new DrinkDraft(reading) } : { kind: 'noDrink', seen: reading.note });
@@ -58,7 +77,7 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
     return () => {
       cancelled = true;
     };
-  }, [image, read, attempt]);
+  }, [image, read, measure, attempt]);
 
   const change = (drink: DrinkDraft) => setPhase({ kind: 'ready', drink });
 
@@ -66,7 +85,7 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
     if (phase.kind !== 'ready') return;
     setSaving(true);
     const photo = await downscale(image, 640, 0.7).catch(() => undefined);
-    const meal = await logDrink(phase.drink.item, day, { isSample, photo });
+    const meal = await logDrink(phase.drink.item, day, { isSample, photo, geometry: depth?.geometry });
     setSaving(false);
     if (meal) {
       // A light tap where the browser can do it (not iPhone Safari).
@@ -74,7 +93,7 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
       onLogged(meal);
       onClose();
     }
-  }, [phase, image, day, isSample, onLogged, onClose]);
+  }, [phase, image, day, isSample, depth, onLogged, onClose]);
 
   const addWater = async (ml: number) => {
     const meal = await logDrink(presetItem(WATER, ml), day);
@@ -154,15 +173,17 @@ export function DrinkPhotoSheet({ image, day, isSample = false, read = readDrink
         </div>
       )}
 
-      {phase.kind === 'ready' && <Confirm drink={phase.drink} unit={unit} isSample={isSample} thumbnail={thumbnail('small')} change={change} advanced={() => setAdvanced(true)} />}
+      {phase.kind === 'ready' && <Confirm drink={phase.drink} unit={unit} isSample={isSample} depth={measure ? depth : undefined} thumbnail={thumbnail('small')} change={change} advanced={() => setAdvanced(true)} />}
     </Sheet>
   );
 }
 
-function Confirm({ drink, unit, isSample, thumbnail, change, advanced }: {
+function Confirm({ drink, unit, isSample, depth, thumbnail, change, advanced }: {
   drink: DrinkDraft;
   unit: ReturnType<typeof resolveUnit>;
   isSample: boolean;
+  /** Set when depth was tried for this photo. */
+  depth?: DepthOutcome;
   thumbnail: React.ReactNode;
   change: (d: DrinkDraft) => void;
   advanced: () => void;
@@ -177,7 +198,13 @@ function Confirm({ drink, unit, isSample, thumbnail, change, advanced }: {
           <div>
             <h3 className="drink-headline" data-testid="drink-headline">{drink.headline}</h3>
             <div className="muted">{DRINK_LABEL[drink.kind]} · {containerNoun(drink.reading.container).replace(/^./, (c) => c.toUpperCase())}</div>
-            {isSample && <div className="tags"><Tag tint="purple">Sample data</Tag></div>}
+            {(isSample || depth) && (
+              <div className="tags">
+                {depth && <Tag tint={depth.geometry ? 'green' : 'gray'}>{depthBadge(depth.geometry)}</Tag>}
+                {isSample && <Tag tint="purple">Sample data</Tag>}
+              </div>
+            )}
+            {depth?.failed && <p className="muted small depth-note" data-testid="depth-note">{WITHOUT_DEPTH_NOTE}</p>}
           </div>
         </div>
       </Section>

@@ -311,3 +311,6 @@ body.sheet-open .tabbar, body.sheet-open .bottom-dock { visibility: hidden; }
 /* Room for the dock (buttons + tab bar), plus the toast while it shows. */
 .app { padding-bottom: calc(var(--tabbar-h) + 100px + env(safe-area-inset-bottom)); }
 .dock-spacer { height: 66px; }
+
+/* Server depth: the subtle "Estimated without depth" line under the badges. */
+.depth-note { margin: 6px 0 0; }

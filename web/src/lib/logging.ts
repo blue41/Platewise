@@ -1,3 +1,4 @@
+import type { PortionGeometry } from '../core/depth';
 import { WATER, presetItem } from '../core/drinks';
 import type { Ingredient, MealAnalysis } from '../core/nutrition';
 import { newId } from '../core/nutrition';
@@ -71,12 +72,13 @@ export function mealFromAnalysis(a: MealAnalysis, day: Date, extras: Partial<Mea
 }
 
 /** Saves one drink to the day on screen. Returns the entry, or undefined (after reporting it) when the save fails. */
-export async function logDrink(item: Ingredient, day: Date, options: { isSample?: boolean; photo?: string } = {}): Promise<Meal | undefined> {
+export async function logDrink(item: Ingredient, day: Date, options: { isSample?: boolean; photo?: string; geometry?: PortionGeometry } = {}): Promise<Meal | undefined> {
   if (!(item.grams > 0)) return undefined;
   const meal: Meal = {
     id: newId(), date: dateForEntry(day), dishName: item.name, summary: '', confidence: 'high', portionNotes: '',
     items: [item], isSample: options.isSample ?? false, kind: 'drink',
     ...(options.photo ? { photo: options.photo } : {}),
+    ...(options.geometry ? { geometry: options.geometry } : {}),
   };
   return (await saveEntry(meal, 'Logging this drink')) ? meal : undefined;
 }

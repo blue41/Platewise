@@ -1,3 +1,4 @@
+import { requestServerDepth } from '../lib/serverDepth';
 import { WEB_FEATURES } from '../core/features';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DRINK_ICON, resolveUnit, standardDrinksText, Volume, WaterGoal } from '../core/drinks';
@@ -425,6 +426,7 @@ export function TodayView({ meals, openSettings, openMenu, handoff, clearHandoff
           day={day}
           isSample={drinkPhoto.isSample}
           read={drinkPhoto.isSample && !viaServer() ? demoDrinkReading : readDrinkPhoto}
+          measure={(drinkPhoto.isSample && !viaServer()) || !settings.useDepth ? undefined : requestServerDepth}
           onLogged={announce}
           onRetake={() => {
             setDrinkPhoto(undefined);

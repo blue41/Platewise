@@ -22,6 +22,9 @@ export interface AnalysisRequest {
 type Fetch = typeof fetch;
 let fetchImpl: Fetch = (...args) => fetch(...args);
 /** Tests swap in their own fetch. */
+/** The fetch the server calls go through (swapped out in tests). */
+export const apiFetch: Fetch = (...args) => fetchImpl(...args);
+
 export function setFetch(f: Fetch | undefined) {
   fetchImpl = f ?? ((...args) => fetch(...args));
 }
