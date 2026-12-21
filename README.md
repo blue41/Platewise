@@ -13,6 +13,10 @@ distances and heights instead of guessed from the picture.
 The screenshots use the built-in demo meal (a drawn plate with canned numbers),
 not a real photo or a real Claude answer.
 
+## Web app
+
+There is also a web version with the same features in [`web/`](web/README.md): React and TypeScript, no server, the log kept in the browser. See its README for how LiDAR, Apple Health and Menu Lens work in a browser.
+
 ## Running it
 
 Open `Platewise.xcodeproj` in Xcode 16 and run the `Platewise` scheme. iOS 17 or later.
@@ -174,19 +178,21 @@ the flow offline with a canned verdict.
 ## Water and drinks
 
 The Today screen has a water card: progress against a daily goal, quick-add
-buttons (250 and 500 mL, or 8 and 16 fl oz), a custom amount, and **Drink** for
-anything else. It also shows the day's caffeine, sugar and alcohol. Trends
+buttons (250 and 500 mL, or 8 and 16 fl oz), a custom amount, and **Photo** for
+anything else (see Drink by photo below). It also shows the day's caffeine,
+sugar and alcohol. Trends
 charts water for the last seven days and averages the same four figures.
 
 - **A drink is a log entry like a meal**, marked as a drink, with one item
   whose amount is millilitres. Editing, deleting and Apple Health therefore
   work exactly as they do for meals, and a drink's calories and macros count
   toward the day.
-- **Ways to log one:** the quick-add buttons, the Drink sheet (presets such as
-  coffee, tea, juice, milk, soda, beer and wine, every figure editable, or
-  Custom), or a photo through the normal analysis. The model is asked for each
-  item's `drink_kind`, a drink's volume in millilitres and its alcohol.
-  **Try a Demo Drink** walks that path offline.
+- **Ways to log one:** the quick-add buttons, **Photo**, a recent-drink chip,
+  or a drink that turns up in a meal photo (the meal analysis is asked for
+  each item's `drink_kind`, a drink's volume in millilitres and its alcohol;
+  **Try a Demo Drink** walks that path offline). The Log a Drink sheet, with
+  presets and every figure editable, is behind **Advanced** on the drink
+  confirm screen.
 - **Hydration credit.** Only part of some drinks counts toward the water goal.
   The defaults live in one place, `DrinkKind.hydrationFactor` in
   `PlateCore/Sources/PlateCore/Drinks.swift`: water, sparkling water and sports
@@ -204,6 +210,134 @@ charts water for the last seven days and averages the same four figures.
   (dietary water). The fluid is what is in the glass, not the hydration credit,
   so Health's water can be higher than the water card. Alcohol is not written.
 - **Goal.** 2,000 mL a day by default, changed under Settings → Daily Goals.
+
+## Drink by photo
+
+**Photo** on the water card opens the camera for a drink (the camera also
+offers the photo library). The photo is read as one drink and opens a confirm
+screen with nothing to type:
+
+- **What it shows:** "Looks like water", a plain size such as "About a glass ·
+  250 mL", and caffeine, sugar and alcohol only when there is some.
+- **Adjusting by tap:** **Smaller** and **Bigger** move the size by about a
+  quarter, landing on round numbers. Size chips offer common sizes for the
+  container (glass 200/250/350 mL, bottle 330/500/750 mL, mug 250/350 mL; wine,
+  beer, cocktails and spirits get their own), in mL or fl oz as set in
+  Settings. Type chips (Water, Coffee, Tea, Juice, Soda, and the rest under
+  Other) change what it is.
+- **Where the figures come from:** the model picks the closest preset in
+  `PlateCore/Sources/PlateCore/Drinks.swift` and estimates the volume; caffeine,
+  sugar, alcohol strength and the hydration credit come from the preset, not
+  from the model. Changing the type fills them in again from that type's preset.
+  With LiDAR the container's measured height and width go along as the size
+  reference; without it the estimate comes from visual cues.
+- **Log** saves it to the day on screen and Today shows "Logged 250 mL of
+  water" with **Undo**. Storage and Apple Health are the same as for any other
+  drink, and the photo is kept with the entry.
+- **No drink in the photo:** the screen says so and offers Retake or Log a
+  Drink; nothing is saved. **Analysis failed or no API key:** the error is
+  shown with Try Again and quick-add water buttons.
+- **Recent drinks:** up to five distinct drinks from the last 14 days appear as
+  chips under the water buttons; one tap logs that drink again at the same
+  size, with Undo. Plain water in a quick-add size is left out, since the
+  buttons above already do that.
+
+It is one Claude request per photo, separate from the meal analysis, which is
+unchanged. `-sampleDrinkConfirm` on the command line opens the confirm screen
+on a drawn sample without a camera or a key (add `latte`, `beer`, `none` or
+`error` after it for the other cases); what is saved from a sample is marked
+Sample and not counted. `-undoSeconds 60` keeps the Undo bar up longer when
+driving the simulator by script.
+
+Not yet checked against real photos: how often the drink kind is right and how
+close the volume is.
+
+## On-device analysis (optional)
+
+Claude is the default engine. On iOS 27 and later, **Settings → Photo analysis →
+Use on-device analysis** ("Private, free, works offline") analyses photos with
+Apple's on-device model instead: no key, no cost, nothing leaves the phone.
+
+- **Off by default**, and the choice is kept across relaunches and updates.
+- **Below iOS 27** the option is not shown and nothing changes: image input for
+  the system model starts with iOS 27. The app still builds for and runs on
+  iOS 17; everything that touches FoundationModels is in
+  `PlateCore/Sources/PlateCore/OnDeviceEngine.swift`, behind a compile gate and
+  an availability check.
+- **When this iPhone can't run it** the toggle is shown switched off with the
+  reason: "This iPhone doesn't support Apple Intelligence.", "Turn on Apple
+  Intelligence in Settings to use on-device analysis." or "The on-device model
+  is still downloading." A reason added by a later iOS reads "On-device
+  analysis isn't available on this iPhone right now."
+- **What it covers:** meal logging, Check Food and drink by photo. It returns
+  the same `MealAnalysis` as Claude, with less in it: calories, macros, fibre,
+  sugar, sodium and caffeine per ingredient, without the vitamin and mineral
+  breakdown. A drink keeps its kind and volume; its caffeine, sugar, alcohol
+  strength and hydration credit on the confirm screen come from that kind's
+  preset, as with Claude.
+- **Engine badge:** every result shows "On-device" or "Claude" next to the
+  confidence tag. It is saved with the entry and shown on its detail screen.
+  Entries saved before this have no badge.
+- **Try with Claude:** when the on-device result failed, found no food or drink,
+  or came back with low confidence ("Not sure about this one."), a bordered
+  **Try with Claude** button appears under it. Tapping it is the only thing that
+  sends that photo to Claude; it is never done automatically. If Claude fails
+  too, the on-device result stays on screen. With no key saved the button reads
+  "Add a Claude key to try Claude" and opens Settings over the result, so the
+  photo is not lost.
+- **Turned on but not usable right now** (model still downloading, Apple
+  Intelligence switched off): the analysis fails with that reason and offers
+  Try with Claude. It does not quietly go to Claude.
+
+To see it in the simulator without a camera, a key or the model (these flags
+work in Debug builds only; a Release build ignores them, and reads the toggle
+only from what it saved):
+
+```bash
+xcrun simctl launch booted dev.platewise.ios -startTab settings -onDeviceAvailability available -useOnDeviceAnalysis YES
+```
+
+- `-onDeviceAvailability` takes `available`, `deviceNotEligible`,
+  `appleIntelligenceNotEnabled`, `modelNotReady`, `otherReason` or `unsupportedOS`.
+- `-startTab settings` opens on Settings.
+- `-realOnDevicePhoto meal` (or `check`, `drink`) runs a drawn photo through
+  the engine chosen in Settings, with no camera; with `-useOnDeviceAnalysis YES`
+  on an iOS 27 simulator that is the real on-device model. Saved as Sample.
+- `-sampleOnDeviceResult ok` opens a canned on-device result with its badge;
+  `low`, `none` and `error` show each case that offers Try with Claude. Add
+  `-sampleHasClaudeKey YES` to see the button as it reads with a key saved.
+  A sample never reaches the network, and what it saves is marked Sample.
+
+### Comparing on-device with Claude
+
+`plate-compare` runs both engines over the same photos and writes the quality
+table the spec asks for. It is a Mac command (the on-device model also runs on
+a Mac with Apple Intelligence on macOS 27):
+
+```bash
+cd PlateCore && swift run plate-compare
+```
+
+- **Photos** go in `TestPhotos/` at the top of the repo (ignored by git, so they
+  are never committed): 20 photos, at least 8 of them drinks. `--photos DIR`
+  points somewhere else.
+- **Manifest** (optional, beside the photos): `manifest.json` or `manifest.csv`
+  with `file`, `type` (`meal` or `drink`), `drink_kind`, `calories`,
+  `volume_ml`. Without references nothing can be judged.
+- **Claude is not called unless asked.** Add `--claude` and set
+  `ANTHROPIC_API_KEY` in the environment; each photo is then billed to that
+  key. With the flag but no key it stops without sending anything.
+  `--no-on-device` skips the on-device engine; `--model ID` picks the Claude model.
+- **Output:** `comparison.md` and `comparison.csv` in `TestPhotos/results/` (or
+  `--out DIR`), with each check marked PASS, FAIL or NOT EVALUABLE: on-device
+  matches Claude's drink type on at least 85% of drink photos; calories within
+  20% of the reference on at least 70% of all photos and no more than 10 points
+  below Claude's rate; drink volume within ±25% on at least as many photos as
+  Claude minus 1. A set that is too small, a missing reference, or a run
+  without Claude is NOT EVALUABLE, never a pass.
+
+Not yet done: the comparison itself. It needs real photos with weighed or
+labelled references.
 
 ## Apple Health
 
@@ -277,7 +411,7 @@ sleep to late meals or caffeine.
 cd PlateCore && swift test
 ```
 
-runs 85 tests on the Mac: Menu Lens (reading a menu's lines, finding dishes again, photo picking, anchoring geometry, reading sideways), food-check verdicts and the check request, nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), decoding and clamping of the model's
+runs 143 tests on the Mac: the on-device option (availability and its messages, when Try with Claude is offered, the on-device answer, the comparison table maths), Menu Lens (reading a menu's lines, finding dishes again, photo picking, anchoring geometry, reading sideways), food-check verdicts and the check request, nutrition maths, keeping manual weights across a re-analysis, drinks (hydration credit, units, alcohol, the water goal, drink answers from the model), drink by photo (reading the answer, sizes and steps, changing the type, recent drinks, the request with and without depth), decoding and clamping of the model's
 answer, request shape and headers, response and error parsing, retry
 behaviour, and the depth geometry against synthetic scenes (a box on a table,
 tilted camera, sensor noise, missing depth).
@@ -286,10 +420,13 @@ tilted camera, sensor noise, missing depth).
 xcodebuild -project Platewise.xcodeproj -scheme Platewise -destination 'platform=iOS Simulator,name=iPhone 16 Pro' test
 ```
 
-runs the app's own 39 tests on the simulator, including how a meal is turned
+runs the app's own 78 tests on the simulator, including how a meal is turned
 into Apple Health samples, how a failed save is reported, which day a meal is
-logged to, and logging water and drinks against an in-memory store, and Menu Lens reading
-the sample menu with on-device text recognition.
+logged to, logging water and drinks against an in-memory store, drink by photo
+with the analysis stubbed (logging, no drink, failure, Undo, recent drinks), and
+the on-device option with the model and Claude stubbed (toggle, engine choice,
+badge saved with the entry, no request to Claude unless asked), and Menu Lens
+reading the sample menu with on-device text recognition.
 
 ## Limits worth knowing
 

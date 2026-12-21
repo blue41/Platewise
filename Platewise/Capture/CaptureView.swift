@@ -2,6 +2,12 @@ import AVFoundation
 import SwiftUI
 
 struct CaptureView: View {
+    /// What is being photographed. Only the wording changes.
+    enum Subject { case meal, drink }
+
+    var subject = Subject.meal
+    /// When set, the camera offers the photo library as well, including when there is no camera.
+    var onPickLibrary: (() -> Void)?
     let onCapture: (CapturedPhoto) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -23,7 +29,9 @@ struct CaptureView: View {
             case .denied:
                 message(
                     "Camera access is off",
-                    "Allow camera access in Settings to photograph meals, or pick a photo from your library instead.",
+                    subject == .drink
+                        ? "Allow camera access in Settings to photograph a drink, or pick a photo from your library instead."
+                        : "Allow camera access in Settings to photograph meals, or pick a photo from your library instead.",
                     action: ("Open Settings", {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     })
@@ -93,9 +101,7 @@ struct CaptureView: View {
                     .padding(10)
                     .background(.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 10))
             }
-            Text(camera.depthAvailable
-                 ? "Hold the phone 30–50 cm above the plate, with the whole plate and some table in view."
-                 : "Get the whole plate in view. Including a fork or your hand helps with scale.")
+            Text(hint)
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 14)
@@ -103,18 +109,44 @@ struct CaptureView: View {
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
                 .padding(.horizontal, 24)
 
-            Button(action: takePhoto) {
-                ZStack {
-                    Circle().stroke(.white, lineWidth: 4).frame(width: 78, height: 78)
-                    Circle().fill(.white).frame(width: 64, height: 64)
-                    if isCapturing { ProgressView().tint(.black) }
+            ZStack {
+                Button(action: takePhoto) {
+                    ZStack {
+                        Circle().stroke(.white, lineWidth: 4).frame(width: 78, height: 78)
+                        Circle().fill(.white).frame(width: 64, height: 64)
+                        if isCapturing { ProgressView().tint(.black) }
+                    }
+                }
+                .disabled(isCapturing)
+                .accessibilityLabel("Take photo")
+                if let onPickLibrary {
+                    HStack {
+                        Button(action: onPickLibrary) {
+                            Image(systemName: "photo.on.rectangle")
+                                .font(.title3)
+                                .frame(width: 52, height: 52)
+                                .background(.ultraThinMaterial, in: Circle())
+                        }
+                        .rotationEffect(.degrees(turn.screenRotationDegrees))
+                        .accessibilityLabel("Choose from library")
+                        .accessibilityIdentifier("captureLibraryButton")
+                        Spacer()
+                    }
+                    .padding(.horizontal, 36)
                 }
             }
-            .disabled(isCapturing)
-            .accessibilityLabel("Take photo")
             .padding(.bottom, 28)
         }
         .foregroundStyle(.white)
+    }
+
+    private var hint: String {
+        switch (subject, camera.depthAvailable) {
+        case (.meal, true): return "Hold the phone 30–50 cm above the plate, with the whole plate and some table in view."
+        case (.meal, false): return "Get the whole plate in view. Including a fork or your hand helps with scale."
+        case (.drink, true): return "Hold the phone 30–50 cm from the drink, with the whole glass, cup or bottle and some table in view."
+        case (.drink, false): return "Get the whole glass, cup or bottle in view. Your hand or the table around it helps with size."
+        }
     }
 
     private func message(_ title: String, _ detail: String, action: (String, () -> Void)?) -> some View {
@@ -124,6 +156,12 @@ struct CaptureView: View {
             Text(detail).font(.subheadline).multilineTextAlignment(.center).opacity(0.8)
             if let action {
                 Button(action.0, action: action.1).buttonStyle(.borderedProminent)
+            }
+            if let onPickLibrary {
+                Button("Choose from Library", action: onPickLibrary)
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .accessibilityIdentifier("captureLibraryButton")
             }
         }
         .foregroundStyle(.white)

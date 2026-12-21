@@ -2,11 +2,20 @@ import UIKit
 
 /// A photo waiting to be analysed, with whatever depth measurements came with it.
 struct MealDraft: Identifiable {
-    enum Source {
+    enum Source: Equatable {
         case camera, library, demo, demoDrink
+        /// A canned on-device answer, for showing the on-device result screens in the simulator.
+        case onDeviceSample(SampleOnDeviceModel.Scenario)
+        /// A drawn photo run through the real engine chosen in Settings (Debug builds only).
+        case debugPhoto
 
         /// Canned answers: no network, and what is saved is marked as sample data.
-        var isDemo: Bool { self == .demo || self == .demoDrink }
+        var isDemo: Bool {
+            switch self {
+            case .demo, .demoDrink, .onDeviceSample, .debugPhoto: return true
+            case .camera, .library: return false
+            }
+        }
     }
 
     let id = UUID()
@@ -30,7 +39,9 @@ struct ClaudeMealAnalyzer: MealAnalyzer {
         }
         let modelID = UserDefaults.standard.string(forKey: "modelID") ?? ClaudeModel.default.id
         let client = ClaudeNutritionClient(apiKey: key, model: .named(modelID))
-        return try await client.analyze(imageJPEG: jpeg, geometry: geometry, note: note, purpose: purpose)
+        var analysis = try await client.analyze(imageJPEG: jpeg, geometry: geometry, note: note, purpose: purpose)
+        analysis.engine = .claude
+        return analysis
     }
 }
 
@@ -38,9 +49,10 @@ enum AnalyzerFactory {
     /// Launch with `-demoAnalyzer` to run the whole flow without the network.
     static var forceDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demoAnalyzer") }
 
-    static func make(for draft: MealDraft) -> MealAnalyzer {
-        if draft.source == .demoDrink { return DemoMealAnalyzer(answer: DemoDrink.analysis) }
-        return draft.source == .demo || forceDemo ? DemoMealAnalyzer() : ClaudeMealAnalyzer()
+    /// The analyser for a photo: the demo ones as before, otherwise the engine
+    /// chosen in Settings. `forcing` asks for one engine by name ("Try with Claude").
+    static func make(for draft: MealDraft, forcing engine: AnalysisEngine? = nil) -> MealAnalyzer {
+        AnalysisRouter().analyzer(for: draft, forcing: engine)
     }
 }
 

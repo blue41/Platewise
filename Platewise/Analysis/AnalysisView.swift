@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// Shows the photo while Claude analyses it, then lets the user correct the
-/// ingredient list before saving it to the log.
+/// Shows the photo while it is analysed, by Claude or on the phone, then lets
+/// the user correct the ingredient list before saving it to the log.
 struct AnalysisView: View {
     let draft: MealDraft
     /// The day on screen when Log a Meal was tapped; the meal is logged to it.
@@ -38,6 +38,13 @@ struct AnalysisView: View {
     @State private var saveError: String?
     /// The ingredients the verdict was given for; it goes stale when they change.
     @State private var assessedItems: [Ingredient] = []
+    /// Set by "Try with Claude": the next analysis uses that engine whatever Settings says.
+    @State private var forcedEngine: AnalysisEngine?
+    /// The engine the last analysis was asked of, for when it fails and has no result to carry it.
+    @State private var askedEngine: AnalysisEngine?
+    /// Why a "Try with Claude" attempt failed. The on-device result stays on screen.
+    @State private var claudeFailure: String?
+    @State private var hasKey = APIKeyStore.hasKey
     @FocusState private var focusedItem: UUID?
     @FocusState private var noteFocused: Bool
 
@@ -69,8 +76,10 @@ struct AnalysisView: View {
                     Section {
                         Label("That doesn't look like food", systemImage: "questionmark.circle").font(.headline)
                         if !summary.isEmpty { Text(summary).foregroundStyle(.secondary) }
+                        if let engine = analysis.engine { EngineBadge(engine: engine) }
                     }
-                    refineSection(title: "Tell Claude what it is")
+                    fallbackSection
+                    refineSection(title: analysis.engine == .onDevice ? "Say what it is" : "Tell Claude what it is")
                 case let .failed(message, needsKey):
                     Section {
                         Label(message, systemImage: "exclamationmark.triangle")
@@ -80,6 +89,7 @@ struct AnalysisView: View {
                         }
                         Button("Try Again") { attempt += 1 }
                     }
+                    fallbackSection
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -104,7 +114,12 @@ struct AnalysisView: View {
             } message: {
                 Text(saveError ?? "")
             }
-            .sheet(isPresented: $showSettings, onDismiss: { if APIKeyStore.hasKey { attempt += 1 } }) {
+            .sheet(isPresented: $showSettings, onDismiss: {
+                hasKey = APIKeyStore.hasKey
+                // A Claude analysis that failed for want of a key runs again once there is one.
+                // An on-device result is left alone: Claude is only tried when its button is tapped.
+                if case .failed(_, needsKey: true) = phase, hasKey { attempt += 1 }
+            }) {
                 NavigationStack {
                     SettingsView()
                         .toolbar {
@@ -137,16 +152,18 @@ struct AnalysisView: View {
             if !analysis.summary.isEmpty {
                 Text(analysis.summary).font(.subheadline).foregroundStyle(.secondary)
             }
-            HStack(spacing: 6) {
-                Tag(text: analysis.confidence.label, tint: analysis.confidence.tint)
-                if draft.geometry != nil { Tag(text: "LiDAR sized", tint: .green) }
-                if draft.source.isDemo || AnalyzerFactory.forceDemo { Tag(text: "Sample data", tint: .purple) }
+            // One row when the tags fit, stacked at large text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { resultTags }
+                VStack(alignment: .leading, spacing: 6) { resultTags }
             }
             if !Calendar.current.isDateInToday(day) {
                 LabeledContent("Logging to", value: day.formatted(.dateTime.weekday(.wide).day().month()))
                     .font(.subheadline)
             }
         }
+
+        fallbackSection
 
         if isCheck {
             if let assessment = analysis.assessment {
@@ -266,11 +283,75 @@ struct AnalysisView: View {
         }
     }
 
+    @ViewBuilder private var resultTags: some View {
+        Tag(text: analysis.confidence.label, tint: analysis.confidence.tint)
+        if let engine = analysis.engine { EngineBadge(engine: engine) }
+        if draft.geometry != nil { Tag(text: "LiDAR sized", tint: .green) }
+        if draft.source.isDemo || AnalyzerFactory.forceDemo { Tag(text: "Sample data", tint: .purple) }
+    }
+
+    /// Whether to offer Claude for what is on screen: only under an on-device
+    /// result that failed, found nothing, or was not confident.
+    private var fallback: ClaudeFallback? {
+        switch phase {
+        case .analyzing: return nil
+        case .ready: return ClaudeFallback.offer(engine: analysis.engine, found: true, confidence: analysis.confidence)
+        case .notFood: return ClaudeFallback.offer(engine: analysis.engine, found: false)
+        case let .failed(message, _): return ClaudeFallback.offer(engine: askedEngine, failure: message)
+        }
+    }
+
+    /// A sample has no key to check, so `-sampleHasClaudeKey YES` stands in for one.
+    private var canTryClaude: Bool {
+        hasKey || (draft.source.isDemo && LaunchFlags.bool("sampleHasClaudeKey"))
+    }
+
+    /// "Try with Claude", offered and never taken for the user: a bordered
+    /// button under the result. Tapping it is the only thing that sends this
+    /// photo to Claude.
+    @ViewBuilder private var fallbackSection: some View {
+        if let fallback {
+            Section {
+                if case .failed = fallback {} else {
+                    Label(fallback.message, systemImage: "questionmark.circle")
+                        .font(.subheadline)
+                        .accessibilityIdentifier("fallbackMessage")
+                }
+                if let claudeFailure {
+                    Label("Claude couldn't do it either. \(claudeFailure)", systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                Button(ClaudeFallback.buttonTitle(hasKey: canTryClaude)) {
+                    if canTryClaude {
+                        claudeFailure = nil
+                        forcedEngine = .claude
+                        attempt += 1
+                    } else {
+                        showSettings = true
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .accessibilityHint(canTryClaude ? "Sends this photo to Claude for a second opinion" : "Opens Settings to add a key. Your photo and this result are kept")
+                .accessibilityIdentifier("tryWithClaudeButton")
+            } footer: {
+                Text(canTryClaude ? "This sends the photo to Anthropic. Nothing is sent unless you tap." : "Your photo and this result stay here while you add a key.")
+            }
+        }
+    }
+
     private func analyse() async {
+        // Trying Claude after an on-device result: what is on screen comes back if Claude fails.
+        let before = phase
+        let secondOpinion = forcedEngine == .claude && before != .analyzing
+        let asked = AnalysisRouter().engine(for: draft, forcing: forcedEngine)
         phase = .analyzing
         do {
-            let result = try await AnalyzerFactory.make(for: draft)
+            let result = try await AnalyzerFactory.make(for: draft, forcing: forcedEngine)
                 .analyze(image: draft.image, geometry: draft.geometry, note: note, purpose: draft.purpose)
+            askedEngine = asked
+            claudeFailure = nil
             // Weights the user typed survive a re-analysis; the rest is replaced.
             let carried = WeightCarryOver(fresh: result.items, shown: analysis.items, original: baseline)
             baseline = result.items
@@ -282,7 +363,13 @@ struct AnalysisView: View {
             phase = result.isFood ? .ready : .notFood(result.summary)
         } catch is CancellationError {
             return
+        } catch where secondOpinion && askedEngine == .onDevice {
+            // Nothing is lost: the on-device result is shown again, with why Claude failed.
+            claudeFailure = error.localizedDescription
+            forcedEngine = nil
+            phase = before
         } catch {
+            askedEngine = asked
             let needsKey: Bool
             if case ClaudeError.missingAPIKey = error {
                 needsKey = true

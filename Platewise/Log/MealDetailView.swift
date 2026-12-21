@@ -42,6 +42,7 @@ struct MealDetailView: View {
                 }
                 HStack(spacing: 6) {
                     Tag(text: meal.confidence.label, tint: meal.confidence.tint)
+                    if let engine = meal.engine { EngineBadge(engine: engine) }
                     if meal.geometry != nil { Tag(text: "LiDAR sized", tint: .green) }
                     if meal.isSample { Tag(text: "Sample data", tint: .purple) }
                 }

@@ -5,6 +5,8 @@ enum MacroColor {
     static let carbs = Color(red: 0.95, green: 0.58, blue: 0.16)
     static let fat = Color(red: 0.35, green: 0.45, blue: 0.90)
     static let water = Color(red: 0.16, green: 0.60, blue: 0.92)
+    /// A darker water blue for filled buttons and chips, so white text on it stays readable.
+    static let waterStrong = Color(red: 0.05, green: 0.40, blue: 0.72)
 }
 
 extension Double {
@@ -46,6 +48,17 @@ struct Tag: View {
             .padding(.vertical, 2)
             .background(tint.opacity(0.16), in: Capsule())
             .foregroundStyle(tint)
+    }
+}
+
+/// Says which engine analysed a photo: "On-device" or "Claude".
+struct EngineBadge: View {
+    let engine: AnalysisEngine
+
+    var body: some View {
+        Tag(text: engine.badge, tint: engine == .onDevice ? .indigo : .secondary)
+            .accessibilityLabel(engine.spokenLabel)
+            .accessibilityIdentifier("engineBadge")
     }
 }
 
