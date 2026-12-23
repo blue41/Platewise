@@ -5,7 +5,7 @@ installed yet: this page says how to run each part when that happens.
 
 ```
 browser --HTTPS--> hosted app (Grok Build, private)  <--HTTPS, outbound only--  relay on the Mac mini --> Platewise server
-                    serverless function: web/dist + /api     long poll /relay/next                     127.0.0.1:8787,
+                    serverless function: web/built + /api    long poll /relay/next                     127.0.0.1:8787,
                     Claude key in its Secrets                                                           model on the Apple GPU
                         |
                     Postgres: relay jobs, relay presence, rate counters (shared by every copy)
@@ -13,7 +13,7 @@ browser --HTTPS--> hosted app (Grok Build, private)  <--HTTPS, outbound only--  
 
 - **The hosted app** (`platewise_api/hosted/`) runs the way the live Sim does: a serverless Python function
   (`api/index.py`, `vercel.json`) with a Postgres database (`cursor-app.json`, `{"database": "postgres"}`). It serves the
-  built web app (`web/dist`) and `/api` from one origin, behind the sign-in. It makes the Claude calls itself, with the key
+  built web app (`web/built`, committed) and `/api` from one origin, behind the sign-in. It makes the Claude calls itself, with the key
   in its own Secrets. It never loads the depth model.
 - **The relay** (`platewise_api/relay/`) runs on the Mac mini. It listens on nothing: it opens a connection out to the
   hosted app and forwards depth requests to the Platewise server on the Mac, which runs the model on the Apple GPU.
@@ -176,12 +176,13 @@ root:
 | `vercel.json` | sends **every** address to that function, so pages and files are behind the sign-in too. The same as the Sim's: its function serves the Sim's pages from the uploaded files in the same way |
 | `cursor-app.json` | `{"database": "postgres"}`: the platform provides the database and its `DATABASE_URL` |
 | `requirements.txt` | the function's packages: the backend's runtime packages and the Postgres driver. Never the model runtime (a test keeps it equal to `backend/requirements.txt`) |
-| `.vercelignore` | what the upload leaves out: every `.env`, the venvs, the model weights, the eval photos, the iOS app and the tests. It does **not** leave out `web/dist` |
+| `.vercelignore` | what an upload from a folder leaves out: every `.env`, the venvs, the model weights, the eval photos, the iOS app and the tests. It does **not** leave out `web/built` |
+| `web/built/` | the built web app, **committed to git**, which the function serves (see "The built web app" below) |
 
 Steps:
 
-1. Build the web app: `cd web && npm ci && npm run build`. This makes `web/dist`, which the function serves. It is not in
-   git, so build it before every publish. Without it, the pages say the app isn't built, and `/api` still works.
+1. Make sure `web/built` is current and committed: after any change to the web app, run `cd web && npm run build:hosted`
+   and commit `web/built`. A backend test fails when it doesn't match a fresh build.
 2. Set the Secrets in the platform. These are names only; the values go in the platform's Secrets, never in a file or in
    git:
 
@@ -198,10 +199,58 @@ Steps:
    gets in. The log names only what is missing, never a value.
 3. Publish it as a **private** app with only Ian invited.
 
+### The built web app
+
+The function serves the built web app from **`web/built/`, which is committed to git**, the same way the live Sim's
+function serves its committed pages. It's committed rather than built at deploy time because a publish from the
+repository has only committed files, and nothing in this setup would run the web build:
+
+- **What the Python builder runs:** it installs `requirements.txt` and bundles the files. With only `@vercel/python` in
+  `vercel.json`'s `builds`, it runs no npm build.
+- **Why not `web/dist`:** `web/dist` (Vite's output) stays ignored by git, and `web/src` isn't needed by the host.
+- **Making the copy:** `npm run build:hosted` runs the normal build and then copies `dist/` to `built/`.
+- **Keeping it current:** the build is reproducible, so a backend test (`test_hosted_bundle.py`) compares `web/built`
+  with a fresh `web/dist`, byte for byte, and fails when it is out of date.
+
+**How the function bundle gets it.**
+
+- The Python builder (`@vercel/python`, `packFunctionBundle` in `packages/python/src/index.ts`) bundles `glob('**')` of the
+  deployment, minus a fixed list: `.git`, `node_modules`, `.venv`/`venv`, `__pycache__`, lock files, `.next`/`.nuxt`, and
+  **every `public/` folder**.
+- So `web/built` is in the bundle, and nothing may be served from a `public/` folder (`web/public` only feeds the build).
+- `tests/test_hosted_bundle.py` applies exactly those rules to the committed files (`git ls-files`, what a publish from
+  the repository has). It checks that every file of `web/built`, `api/index.py`, the backend package and its
+  `contract.json` are in the bundle. It also checks that nothing comes from `public/`, and that the whole bundle is far
+  under the documented 500 MB.
+- The live Sim's function serves its committed `simbots/web/static/` the same way, with the same `vercel.json`.
+- Not run here: the builder itself (that needs the host's tools and an account).
+
+**Still behind the sign-in.** The files are read by the function, so every one of them passes the identity check.
+`vercel.json` sends every address to the function, and there is no `public/` folder for the host to publish beside it.
+`tests/test_hosted_bundle.py` requests every file of `web/built`:
+
+- signed out: 401;
+- signed in as another account: 403;
+- with the relay's key: 403;
+- signed in as Ian: 200 and the exact bytes.
+
+**Size.** `web/built` is about 15 MB, almost all of it Menu Lens's on-device text recognition (`tesseract/`). Before, the
+copy into it took every engine file, about 23 MB. Tesseract.js, given a folder, loads only one of three
+`tesseract-core-*-lstm.wasm.js` builds, chosen by the browser's features (relaxed SIMD, SIMD, or neither). Each of those
+carries its WebAssembly inline. So the separate `.wasm` files and their small `.js` loaders (about 8.8 MB) were never
+fetched, and `web/scripts/copy-ocr.mjs` now leaves them out. All three builds and the English model stay, so every
+browser keeps Menu Lens.
+
+- **Checked:** Menu Lens read all 5 lines of a test menu photo in headless Chrome, served by the hosted app behind the
+  identity check, with every file a 200.
+- **Git history:** the OCR files only change when Tesseract.js is upgraded, so a rebuild adds only the app's own changed
+  scripts (about 0.4 MB) to the public repository's history. `.gitattributes` marks `web/built` as generated, so it
+  stays out of diffs.
+
 **Not verified on the platform yet:**
 
-- that its publish uploads the working folder (so `web/dist` goes with it, as `.vercelignore` expects), and that the
-  function can read those files, as the Sim's reads its pages;
+- that its publish bundles the committed `web/built` with the function, as the Sim's bundles its pages (checked here
+  only against the builder's source rules);
 - that a 20 s request is allowed (the host's default is far longer);
 - that notifications get through. **Use the database's direct connection string** for `DATABASE_URL`, not a pooled one
   in transaction mode: such a pooler doesn't pass `LISTEN`/`NOTIFY` on. Without notifications, pickup still works through
@@ -230,7 +279,7 @@ expired, wrong-app and other-account tokens.
 
 Then, signed in:
 
-- the pages load (so `web/dist` was bundled);
+- the pages load (so `web/built` was bundled), and Menu Lens reads a menu photo;
 - with the relay running, `/api/health` says `"depth": "ready"`;
 - a photo logged with depth shows "Depth: Server" within a few seconds;
 - with the relay stopped, a photo logs with "Visual estimate" within about a second.

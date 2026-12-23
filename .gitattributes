@@ -1,0 +1,2 @@
+# The committed build of the web app (npm run build:hosted): generated, not reviewed as text.
+web/built/** -diff linguist-generated=true

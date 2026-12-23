@@ -8,6 +8,7 @@
     "dev": "vite",
     "prebuild": "node scripts/copy-ocr.mjs",
     "build": "tsc -b && vite build",
+    "build:hosted": "npm run build && node scripts/copy-hosted.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b"

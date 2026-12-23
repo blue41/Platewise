@@ -48,7 +48,10 @@ MAX_RESULT_BYTES = 2 * 1024 * 1024            # one depth frame is about 130 KB
 HOSTED_MAX_BODY_BYTES = 4 * 1024 * 1024
 HOSTED_MAX_DEPTH_BYTES = 1536 * 1024
 RELAY_ID = re.compile(r"[0-9a-f]{1,32}")
-WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
+#: The built web app the hosted function serves: web/built, committed to git (npm run build:hosted), because the host
+#: publishes from the repository and runs no web build (see HOSTING.md). PLATEWISE_WEB_DIST points elsewhere, e.g. at
+#: web/dist while developing.
+WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "built"
 NEEDS = ("ALLOWED_ACCOUNT", "RELAY_KEY_ID", "APP_ORIGIN", "ANTHROPIC_API_KEY")
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -193,7 +196,7 @@ def create_hosted_app(settings: Settings, auth: Any, cfg: HostedConfig, client: 
             return error("not_found", 404)
         index = dist / "index.html"
         if not index.is_file():
-            return HTMLResponse("The web app isn't built yet: run npm run build in web/.", status_code=503)
+            return HTMLResponse("The web app isn't built yet: run npm run build:hosted in web/.", status_code=503)
         wanted = (dist / path).resolve() if path else index
         if wanted.is_file() and wanted.is_relative_to(dist):
             cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"

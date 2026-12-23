@@ -300,7 +300,7 @@ def test_the_deploy_files_match_the_live_sims():
     ignored = (ROOT / ".vercelignore").read_text().splitlines()
     for must in (".env", ".env.*", "backend/.venv/", "backend/.venv-depth/", "backend/.models/", "backend/.vendor/", "eval/"):
         assert must in ignored, must
-    assert not any(l.startswith("web/dist") for l in ignored)
+    assert not any(l.startswith("web/built") for l in ignored)
     assert not (ROOT / "public").exists()                    # nothing published beside the function, without the sign-in
 
 

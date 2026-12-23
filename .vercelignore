@@ -1,5 +1,7 @@
 # What the publish upload leaves out. Secrets never go: every .env (only .env.example stays in git, names only).
-# web/dist is NOT left out: the function serves it, behind the sign-in (run `npm run build` in web/ first).
+# web/built is NOT left out: it is the committed build the function serves, behind the sign-in (npm run build:hosted).
+# (The Python builder itself doesn't read this file; it is for an upload from a folder. A publish from the repository
+# has only committed files. Either way the builder leaves out node_modules, .git, venvs and every public/ folder.)
 .env
 .env.*
 **/.env
@@ -18,6 +20,8 @@ backend/requirements-depth.txt
 backend/tests/
 backend/devtools/
 web/node_modules/
+web/dist/
+web/public/
 web/src/
 web/test/
 eval/

@@ -17,6 +17,7 @@ npm ci
 npm run dev        # http://localhost:5173, /api goes to the server on 127.0.0.1:8787
 npm test           # tests of the shared logic and the server client
 npm run build      # static site in web/dist
+npm run build:hosted  # the same, copied to web/built, the committed copy the hosted app serves (commit it; see backend/HOSTING.md)
 ```
 
 `PLATEWISE_API=http://127.0.0.1:9000 npm run dev` points `/api` somewhere

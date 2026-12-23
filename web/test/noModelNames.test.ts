@@ -22,10 +22,12 @@ describe('no model names in the UI', () => {
     expect(hits).toEqual([]);
   });
 
-  it('none in the built site', () => {
-    const dist = join(__dirname, '..', 'dist');
-    if (!existsSync(dist)) return; // checked again after `npm run build`
-    const hits = files(dist, /\.(js|css|html)$/).filter((f) => FORBIDDEN.test(readFileSync(f, 'utf8')));
-    expect(hits).toEqual([]);
+  it('none in the built site, nor in the committed build the hosted app serves', () => {
+    for (const folder of ['dist', 'built']) {
+      const dir = join(__dirname, '..', folder);
+      if (!existsSync(dir)) continue; // dist: checked again after `npm run build`
+      const hits = files(dir, /\.(js|css|html)$/).filter((f) => FORBIDDEN.test(readFileSync(f, 'utf8')));
+      expect(hits).toEqual([]);
+    }
   });
 });

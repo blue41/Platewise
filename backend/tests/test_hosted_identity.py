@@ -186,7 +186,7 @@ def test_no_key_or_identity_is_sent_to_the_browser(app):
         assert "test-placeholder-not-a-key" not in r.text and h[HEADER] not in r.text and "user_ian" not in r.text
 
 
-WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
+WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "built"     # the committed build the function serves
 
 
 @pytest.mark.skipif(not (WEB_DIST / "index.html").is_file(), reason="web/dist not built (npm run build)")
