@@ -1,3 +1,5 @@
+import { depthBadge, depthNote } from '../core/serverDepth';
+import { requestServerDepth, type DepthOutcome } from '../lib/serverDepth';
 import { NOTE_MAX_CHARS } from '../core/prompts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClaudeError } from '../core/errors';
@@ -12,7 +14,7 @@ import { mealFromAnalysis, saveEntry } from '../lib/logging';
 import { sameDay } from '../store/db';
 import { getSettings, updateSettings } from '../store/settings';
 import {
-  ConfidenceTag, DayFitRows, depthLabel, DepthSummary, DrinkFacts, HeightMapOverlay, IngredientRow, MoreNutrients, Point,
+  ConfidenceTag, DayFitRows, DepthSummary, DrinkFacts, HeightMapOverlay, IngredientRow, MoreNutrients, Point,
   Row, Section, Sheet, Tag, TotalsCard, VerdictCard,
 } from './components';
 import { ScaleReferencePicker } from './ScaleReference';
@@ -65,11 +67,39 @@ export function AnalysisSheet(props: {
   referenceRef.current = reference;
   shown.current = analysis.items;
 
+  // Server depth for photos without LiDAR or AR depth. Started as soon as the
+  // photo opens, so it runs while a scale reference is picked.
+  const wantsServerDepth = !draft.geometry && !isDemo(draft) && !forceDemo() && getSettings().useDepth;
+  const depthPrefetch = useRef<Promise<DepthOutcome> | undefined>(undefined);
+  const depthFor = useRef<{ key: string; outcome: Promise<DepthOutcome> } | undefined>(undefined);
+  const [serverDepth, setServerDepth] = useState<DepthOutcome>();
+  useEffect(() => {
+    if (wantsServerDepth && !depthPrefetch.current) depthPrefetch.current = requestServerDepth(draft.image);
+  }, [wantsServerDepth, draft.image]);
+  const depthOutcome = (ref?: MarkedReference): Promise<DepthOutcome> => {
+    const key = ref?.at ? JSON.stringify(ref) : '';
+    if (depthFor.current?.key === key) return depthFor.current.outcome;
+    const outcome = key || !depthPrefetch.current ? requestServerDepth(draft.image, { reference: ref }) : depthPrefetch.current;
+    depthFor.current = { key, outcome };
+    return outcome;
+  };
+  const geometry = draft.geometry ?? serverDepth?.geometry;
+
   useEffect(() => {
     if (attempt === 0) return;
     let cancelled = false;
     setPhase({ kind: 'analyzing' });
-    analyze(draft, noteRef.current, referenceRef.current)
+    (async () => {
+      let measured = draft;
+      if (wantsServerDepth) {
+        // Never blocks for long: the depth step gives up after 5 s and the meal is sized by eye.
+        const outcome = await depthOutcome(referenceRef.current);
+        if (cancelled) throw new Error('cancelled');
+        setServerDepth(outcome);
+        if (outcome.geometry) measured = { ...draft, geometry: outcome.geometry };
+      }
+      return analyze(measured, noteRef.current, referenceRef.current);
+    })()
       .then((result) => {
         if (cancelled) return;
         // Weights the user typed survive a re-analysis; the rest is replaced.
@@ -106,7 +136,7 @@ export function AnalysisSheet(props: {
     setSaving(true);
     try {
       const photo = await downscale(draft.image, 1280, 0.75);
-      const meal = mealFromAnalysis(analysis, day, { photo, geometry: draft.geometry, reference, isSample: sample });
+      const meal = mealFromAnalysis(analysis, day, { photo, geometry, reference, isSample: sample });
       // Stay on this screen if the save fails, so it can be tried again without logging twice.
       await saveEntry(meal, 'Saving this meal', false);
       props.onClose();
@@ -115,7 +145,7 @@ export function AnalysisSheet(props: {
     } finally {
       setSaving(false);
     }
-  }, [analysis, day, draft, reference, sample, props]);
+  }, [analysis, day, draft, geometry, reference, sample, props]);
 
   const title = isCheck ? 'Food Check' : draft.source === 'demoDrink' ? 'Demo Drink' : draft.source === 'demo' ? 'Demo Meal' : drinkOnly ? 'New Drink' : 'New Meal';
 
@@ -155,7 +185,7 @@ export function AnalysisSheet(props: {
       <div className="photo-frame">
         <div className={`photo-wrap ${phase.kind === 'prepare' && reference ? 'markable' : ''}`} onClick={markOnPhoto}>
           <img src={draft.image} alt="Meal photo" />
-          {showHeightMap && draft.geometry && <HeightMapOverlay geometry={draft.geometry} />}
+          {showHeightMap && geometry && <HeightMapOverlay geometry={geometry} />}
           {reference?.at && (
             <span className="ref-mark" style={{ left: `${reference.at.x * 100}%`, top: `${reference.at.y * 100}%` }} aria-hidden />
           )}
@@ -191,6 +221,8 @@ export function AnalysisSheet(props: {
               <div className="muted small">
                 {draft.geometry
                   ? 'Identifying ingredients and sizing portions with depth measurements.'
+                  : wantsServerDepth && !serverDepth
+                    ? 'Measuring depth, then identifying ingredients and sizing portions.'
                   : reference
                     ? 'Identifying ingredients and sizing portions against your scale reference.'
                     : 'Identifying ingredients and sizing portions from the photo.'}
@@ -227,10 +259,11 @@ export function AnalysisSheet(props: {
             {analysis.summary && <p className="muted">{analysis.summary}</p>}
             <div className="tags">
               <ConfidenceTag value={analysis.confidence} />
-              {draft.geometry && <Tag tint="green">{depthLabel(draft.geometry)}</Tag>}
+              <Tag tint={geometry ? 'green' : 'gray'}>{depthBadge(geometry)}</Tag>
               {reference && <Tag tint="green">Scale reference</Tag>}
               {sample && <Tag tint="purple">Sample data</Tag>}
             </div>
+            {!geometry && depthNote(serverDepth) && <p className="muted small depth-note" data-testid="depth-note">{depthNote(serverDepth)}</p>}
             {!sameDay(day, new Date()) && (
               <Row label="Logging to" value={day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} />
             )}
@@ -298,9 +331,14 @@ export function AnalysisSheet(props: {
 
           <Section title="How portions were sized">
             {analysis.portionNotes && <p>{analysis.portionNotes}</p>}
-            {draft.geometry ? (
+            {geometry ? (
               <>
-                <DepthSummary geometry={draft.geometry} />
+                {geometry.source === 'server' && (
+                  <p className="muted small">
+                    Depth was estimated from the photo{geometry.calibrated ? ', scaled to your scale reference' : ''}. It's rougher than LiDAR.
+                  </p>
+                )}
+                <DepthSummary geometry={geometry} />
                 <label className="toggle-row">
                   <span>Show height map on photo</span>
                   <input type="checkbox" checked={showHeightMap} onChange={(e) => setShowHeightMap(e.target.checked)} />

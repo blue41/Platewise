@@ -1,3 +1,4 @@
+import { savedEntryBadge } from '../core/serverDepth';
 import { useEffect, useRef, useState } from 'react';
 import { type Ingredient, short, totalGrams, totals } from '../core/nutrition';
 import { referenceDescription } from '../core/prompts';
@@ -7,7 +8,7 @@ import { glucoseAround, useHealth } from '../store/health';
 import { useSettings } from '../store/settings';
 import { LineChart } from './charts';
 import {
-  ConfidenceTag, depthLabel, DepthSummary, DrinkFacts, HeightMapOverlay, IngredientRow, MoreNutrients, Row, Section, Sheet, Tag, TotalsCard,
+  ConfidenceTag, DepthSummary, DrinkFacts, HeightMapOverlay, IngredientRow, MoreNutrients, Row, Section, Sheet, Tag, TotalsCard,
 } from './components';
 
 /** A logged meal or drink. Amounts stay editable so a portion can be corrected later. */
@@ -52,7 +53,7 @@ export function MealDetail({ meal, onClose }: { meal: Meal; onClose: () => void 
         {draft.summary && <p className="muted">{draft.summary}</p>}
         <div className="tags">
           <ConfidenceTag value={draft.confidence} />
-          {draft.geometry && <Tag tint="green">{depthLabel(draft.geometry)}</Tag>}
+          {savedEntryBadge(draft) && <Tag tint="green">{savedEntryBadge(draft)}</Tag>}
           {draft.reference && <Tag tint="green">Scale reference</Tag>}
           {draft.isSample && <Tag tint="purple">Sample data</Tag>}
         </div>

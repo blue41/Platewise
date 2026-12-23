@@ -251,7 +251,6 @@ export function DepthSummary({ geometry: g }: { geometry: PortionGeometry }) {
   );
 }
 
-export const depthLabel = (g: PortionGeometry) => (g.source === 'webxr' ? 'Depth sized' : 'LiDAR sized');
 
 /** Draws the height grid over the photo: warmer and more opaque means taller. */
 export function HeightMapOverlay({ geometry }: { geometry: PortionGeometry }) {
@@ -277,7 +276,7 @@ export function HeightMapOverlay({ geometry }: { geometry: PortionGeometry }) {
 
 /** A full-screen sheet with a title bar, like the iOS modal sheets. */
 /** A modal sheet: fixed header, a body that scrolls on its own, and an optional footer (such as a Log button) kept outside the scroll so it never covers content. */
-export function Sheet({ title, left, right, children, footer, onClose }: { title: string; left?: ReactNode; right?: ReactNode; children: ReactNode; footer?: ReactNode; onClose?: () => void }) {
+export function Sheet({ title, left, right, children, footer, className, onClose }: { title: string; left?: ReactNode; right?: ReactNode; children: ReactNode; footer?: ReactNode; className?: string; onClose?: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose?.();
     window.addEventListener('keydown', onKey);
@@ -289,7 +288,7 @@ export function Sheet({ title, left, right, children, footer, onClose }: { title
   }, [onClose]);
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal aria-label={title}>
-      <div className="sheet">
+      <div className={`sheet ${className ?? ''}`}>
         <header className="sheet-bar">
           <div className="sheet-side">{left}</div>
           <h2>{title}</h2>

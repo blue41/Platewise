@@ -30,7 +30,9 @@ export interface PortionGeometry {
   heightGridCm: number[][];
   depthCoverage: number;
   /** Where the depth came from, for the label shown with the meal. */
-  source?: 'lidar' | 'webxr';
+  source?: 'lidar' | 'webxr' | 'server';
+  /** Server depth only: scaled to the scale reference the user marked. */
+  calibrated?: boolean;
 }
 
 export const RAISED_THRESHOLD_CM = 0.6;

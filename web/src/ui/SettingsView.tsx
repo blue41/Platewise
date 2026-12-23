@@ -87,7 +87,7 @@ export function SettingsView({ meals }: { meals: Meal[] }) {
             ? 'On iPhone, Take Photo with LiDAR opens the Platewise app to take the photo with its LiDAR sensor (iPhone 12 Pro or later), then comes back here to Safari with the measurements.'
             : depthSupported
             ? 'This browser offers AR. On phones with ARCore depth, Take Photo with Depth measures the plate the way LiDAR does on iPhone.'
-            : "This browser has no AR depth sensing. Portions are sized from the photo, or from a scale reference you add (a bank card, a coin or a plate's size)."}
+            : "Depth is estimated from each photo on the Platewise server, and scaled to a scale reference when you mark one (a bank card, a coin or a plate's size). Turn this off to size portions by eye."}
         </p>
       </Section>
 
