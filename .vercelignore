@@ -1,7 +1,8 @@
 # What the publish upload leaves out. Secrets never go: every .env (only .env.example stays in git, names only).
 # web/built is NOT left out: it is the committed build the function serves, behind the sign-in (npm run build:hosted).
-# (The Python builder itself doesn't read this file; it is for an upload from a folder. A publish from the repository
-# has only committed files. Either way the builder leaves out node_modules, .git, venvs and every public/ folder.)
+# (The Python builder itself doesn't read this file, but a publish may apply it before the build, as the Sim's says
+# of its own; on Grok Build that is unverified. A test checks it drops nothing the function serves or needs. The
+# builder also leaves out node_modules, .git, venvs and every public/ folder on its own.)
 .env
 .env.*
 **/.env

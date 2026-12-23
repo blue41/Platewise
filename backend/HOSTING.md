@@ -202,15 +202,17 @@ Steps:
 ### The built web app
 
 The function serves the built web app from **`web/built/`, which is committed to git**, the same way the live Sim's
-function serves its committed pages. It's committed rather than built at deploy time because a publish from the
-repository has only committed files, and nothing in this setup would run the web build:
+function serves its committed pages. It's committed rather than built at deploy time because committing works whether or not the host runs a build. It
+is also what the live Sim does. A deploy-time build would rely on the host running `npm ci && npm run build` before the
+Python builder:
 
-- **What the Python builder runs:** it installs `requirements.txt` and bundles the files. With only `@vercel/python` in
-  `vercel.json`'s `builds`, it runs no npm build.
+- **What the Python builder runs:** from its source, it installs `requirements.txt` and bundles the files, and it runs no
+  npm build. It does have a path for a project's own build command, but whether Grok Build sets one is not known.
 - **Why not `web/dist`:** `web/dist` (Vite's output) stays ignored by git, and `web/src` isn't needed by the host.
 - **Making the copy:** `npm run build:hosted` runs the normal build and then copies `dist/` to `built/`.
 - **Keeping it current:** the build is reproducible, so a backend test (`test_hosted_bundle.py`) compares `web/built`
-  with a fresh `web/dist`, byte for byte, and fails when it is out of date.
+  with the last build in `web/dist`, byte for byte, and fails when they differ. Run `npm run build` first for a sure
+  check; the clean passes do.
 
 **How the function bundle gets it.**
 
@@ -241,16 +243,29 @@ carries its WebAssembly inline. So the separate `.wasm` files and their small `.
 fetched, and `web/scripts/copy-ocr.mjs` now leaves them out. All three builds and the English model stay, so every
 browser keeps Menu Lens.
 
-- **Checked:** Menu Lens read all 5 lines of a test menu photo in headless Chrome, served by the hosted app behind the
-  identity check, with every file a 200.
-- **Git history:** the OCR files only change when Tesseract.js is upgraded, so a rebuild adds only the app's own changed
-  scripts (about 0.4 MB) to the public repository's history. `.gitattributes` marks `web/built` as generated, so it
-  stays out of diffs.
+- **Checked:**
+  - Menu Lens read all 5 lines of a test menu photo in headless Chrome, served by the hosted app behind the identity
+    check, with every file a 200. Chrome used the relaxed-SIMD build.
+  - The SIMD and plain builds, which other browsers such as Safari pick, were each started on their own in Node, the
+    same V8 engine. Each started its inline WebAssembly, offered Tesseract's API and asked for no other file. They were
+    not run on a real page.
+- **Git history:** the tracked repository grows from about 9 MB to about 24 MB. The OCR files only change when
+  Tesseract.js is upgraded, so a rebuild adds only the app's own changed scripts (about 0.4 MB) to the public
+  repository's history. `.gitattributes` marks `web/built` as generated, so it stays out of diffs.
+- **Considered and not used:**
+  - Git LFS: whether the host fetches LFS files when it publishes is unknown, and a missing file would break Menu Lens
+    silently.
+  - Loading the engine from a CDN: the app deliberately serves it itself, so Menu Lens works without third parties.
+  - A smaller, less accurate English model: it would change what Menu Lens reads.
+- **Response size:** function responses are limited to 4.5 MB, except streamed ones. The largest file,
+  `tesseract-core-relaxedsimd-lstm.wasm.js`, is 3.9 MB, so every file fits even unstreamed, by about 13%. A test keeps
+  every built file under the limit.
 
 **Not verified on the platform yet:**
 
-- that its publish bundles the committed `web/built` with the function, as the Sim's bundles its pages (checked here
-  only against the builder's source rules);
+- that its publish bundles the committed `web/built` with the function, as the Sim's bundles its pages. This was
+  checked here only against the builder's source rules and the Sim's precedent; the builder itself was not run;
+- whether its publish applies `.vercelignore` (a test keeps it from dropping anything needed);
 - that a 20 s request is allowed (the host's default is far longer);
 - that notifications get through. **Use the database's direct connection string** for `DATABASE_URL`, not a pooled one
   in transaction mode: such a pooler doesn't pass `LISTEN`/`NOTIFY` on. Without notifications, pickup still works through

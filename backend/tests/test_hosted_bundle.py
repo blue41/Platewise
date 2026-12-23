@@ -117,3 +117,21 @@ def test_vercel_json_is_still_the_sims_and_publishes_nothing_beside_the_function
     assert not (ROOT / "public").exists()
     ignored = (ROOT / ".vercelignore").read_text().splitlines()
     assert not any(l.startswith("web/built") for l in ignored) and "web/public/" in ignored
+
+
+def test_vercelignore_drops_nothing_the_function_needs():
+    """A publish may apply .vercelignore (the Sim's says its upload leaves those files out): it must keep everything served."""
+    out = subprocess.run(["git", "ls-files", "-ci", "--exclude-from=.vercelignore"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    dropped = out.splitlines()
+    needed = [p for p in dropped if p.startswith(("web/built/", "api/", "backend/platewise_api/"))
+              or p in ("vercel.json", "cursor-app.json", "requirements.txt", "backend/requirements.txt")]
+    assert needed == []
+    assert "backend/requirements-depth.txt" in dropped and any(p.startswith("backend/tests/") for p in dropped)
+
+
+def test_every_built_file_fits_in_one_function_response():
+    """Function responses are limited to 4.5 MB (except streamed ones). The largest file is an OCR engine build, 3.9 MB."""
+    limit = 4.5 * 1000 * 1000                  # (taken as decimal megabytes, the stricter reading)
+    sizes = {p: (ROOT / p).stat().st_size for p in built_files()}
+    biggest = max(sizes, key=sizes.get)
+    assert sizes[biggest] < limit * 0.95, (biggest, sizes[biggest])
