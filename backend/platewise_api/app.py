@@ -34,6 +34,8 @@ from .config import Settings, load_settings
 from .contract import Contract, load_contract
 from .depth import DepthFailed, DepthService
 from .depth.service import Reference, make_provider
+from .hosted import ratelimit
+from .hosted.ratelimit import Limiter
 
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
@@ -48,8 +50,11 @@ _FROM_SETTINGS: Any = object()
 
 
 def create_app(settings: Settings | None = None, client: Any = _FROM_SETTINGS, contract: Contract | None = None,
-               depth: DepthService | None = None) -> FastAPI:
-    """Builds the app. Tests pass their own settings, a stand-in client (None: not configured) and depth service."""
+               depth: Any = None, limiter: Limiter | None = None) -> FastAPI:
+    """Builds the app. Tests pass their own settings, a stand-in client (None: not configured) and depth service.
+
+    depth: a DepthService (the model on this machine) or anything with the same .state and .estimate(), such as the
+    hosted app's RelayDepth. limiter: the API rate limit; by default on only when settings.rate_limit is set."""
     settings = settings or load_settings()
     contract = contract or load_contract()
     the_client = claude.make_client(settings) if client is _FROM_SETTINGS else client
@@ -59,6 +64,19 @@ def create_app(settings: Settings | None = None, client: Any = _FROM_SETTINGS, c
 
     app = FastAPI(title="Platewise server", docs_url=None, redoc_url=None, openapi_url=None)
     # No CORS: the web app is served from the same origin (the Vite dev server proxies /api).
+
+    if limiter is None and settings.rate_limit:
+        limiter = Limiter()
+    if limiter is not None:
+        @app.middleware("http")
+        async def rate_limit(request: Request, call_next):
+            kind = ratelimit.group(request.method, request.url.path)
+            # The hosted app's identity check puts the signed-in account here; locally, the client's address.
+            caller = getattr(request.state, "caller", None) or (request.client.host if request.client else "?")
+            if kind is not None and not limiter.allow(caller, kind):
+                log.warning("rate limited kind=%s", kind)
+                return error("rate_limited", 429)
+            return await call_next(request)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_: Request, exc: StarletteHTTPException):

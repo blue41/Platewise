@@ -27,6 +27,9 @@ class Settings:
     depth: str = "da3"
     #: Testing only: makes every depth estimate this much slower, to see the timeout fallback.
     depth_test_delay_s: float = 0.0
+    #: The API rate limit (hosted/ratelimit.py). Off for local development unless PLATEWISE_RATE_LIMIT=1; the hosted
+    #: app always has it on.
+    rate_limit: bool = False
 
     @property
     def configured(self) -> bool:
@@ -51,4 +54,5 @@ def load_settings(env: dict[str, str] | None = None, env_file: Path | None = Non
         max_body_bytes=int(env.get("PLATEWISE_MAX_BODY_BYTES", str(8 * 1024 * 1024))),
         depth=(env.get("PLATEWISE_DEPTH") or "da3").strip().lower(),
         depth_test_delay_s=float(env.get("PLATEWISE_DEPTH_TEST_DELAY_S") or 0),
+        rate_limit=(env.get("PLATEWISE_RATE_LIMIT") or "").strip().lower() in ("1", "true", "yes"),
     )

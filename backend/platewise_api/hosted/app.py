@@ -1,0 +1,170 @@
+"""The hosted Platewise: the built web app and /api from one origin, as a private Grok Build app.
+
+  every request         must carry Grok Build's signed identity (x-cursor-identity-v2), checked by auth.py
+    nobody / bad token     401   (pages: a sign-in note; /api and /relay: {"error": {"code": "not_signed_in"}})
+    another person         403   ("not_allowed")
+    ALLOWED_ACCOUNT        the pages, the files of web/dist and /api/* (a write also needs this origin)
+    the relay's key        POST /relay/next and POST /relay/result, and nothing else
+  /api/analyze/*        Claude, called from here with the key in this app's secrets (ANTHROPIC_API_KEY)
+  /api/depth            the Mac mini's model, through the relay (relay_hub.py); never a model here
+  rate limit            per account, always on (ratelimit.py)
+
+Local development is unchanged: `uvicorn --factory platewise_api.app:app` has no identity check, as before.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+
+from ..app import _FROM_SETTINGS, create_app, error
+from ..config import Settings, load_settings
+from ..contract import Contract
+from .auth import HEADER, PlatformAuth
+from .ratelimit import Limiter
+from .relay_hub import RelayDepth, RelayHub
+
+log = logging.getLogger("platewise_api.hosted")
+
+RELAY_PATHS = ("/relay/next", "/relay/result")
+MAX_RESULT_BYTES = 2 * 1024 * 1024            # one depth frame is about 130 KB
+WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
+NEEDS = ("ALLOWED_ACCOUNT", "RELAY_KEY_ID", "APP_ORIGIN", "ANTHROPIC_API_KEY")
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'",
+}
+
+
+@dataclass(frozen=True)
+class HostedConfig:
+    allowed_account: str      # the one account that may use the app: its address, or its sub
+    relay_key_id: str         # the sub of the relay's Grok Build API key (its id, not the key)
+    origin: str               # https://<the app>, no path
+    web_dist: Path = WEB_DIST
+
+
+class NotSet(Exception):
+    """Which settings are missing or wrong. Names only, never a value."""
+
+
+def _refuse(status: int, path: str, why: str) -> Response:
+    if path.startswith(("/api/", "/relay/")):
+        return JSONResponse({"error": {"code": "not_signed_in" if status == 401 else "not_allowed"}}, status_code=status,
+                            headers={"Cache-Control": "no-store", **SECURITY_HEADERS})
+    text = "Sign in with Grok to use Platewise." if status == 401 else why
+    page = f"<!doctype html><meta charset=utf-8><title>Platewise</title><p style='font:16px system-ui;margin:40px'>{text}</p>"
+    return HTMLResponse(page, status_code=status, headers={"Cache-Control": "no-store", **SECURITY_HEADERS})
+
+
+def _cross_site(request: Request, origin: str) -> bool:
+    """A write from another site: its Origin is not this app's, or the browser says it came from elsewhere."""
+    given = request.headers.get("origin")
+    if given is not None and given.rstrip("/") != origin:
+        return True
+    return request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none")
+
+
+def create_hosted_app(settings: Settings, auth: Any, cfg: HostedConfig, client: Any = _FROM_SETTINGS,
+                      hub: RelayHub | None = None, limiter: Limiter | None = None, contract: Contract | None = None) -> FastAPI:
+    """auth: anything with identify(values) -> Identity | None (PlatformAuth in production, tests hand in their own keys)."""
+    hub = hub or RelayHub()
+    app = create_app(settings, client=client, contract=contract, depth=RelayDepth(hub), limiter=limiter or Limiter())
+    app.state.hub = hub
+    origin = cfg.origin.rstrip("/")
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        path = request.url.path
+        who = auth.identify(request.headers.getlist(HEADER))
+        if who is None:
+            return _refuse(401, path, "")
+        if who.kind == "key":
+            if not cfg.relay_key_id or not hmac.compare_digest(who.name.encode(), cfg.relay_key_id.encode()):
+                return _refuse(403, path, "This key isn't allowed.")
+            if request.method != "POST" or path not in RELAY_PATHS:
+                return _refuse(403, path, "A key can't use the app.")
+            request.state.caller = "relay"
+            return await call_next(request)
+        if path.startswith("/relay/"):
+            return _refuse(403, path, "Only the Mac's relay may use this address.")
+        if not who.is_account(cfg.allowed_account):
+            return _refuse(403, path, "This account isn't invited to Platewise.")
+        if request.method not in ("GET", "HEAD") and _cross_site(request, origin):
+            return _refuse(403, path, "That request came from another site.")
+        request.state.caller = "account:" + who.account(cfg.allowed_account)
+        response = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            response.headers.setdefault(k, v)
+        return response
+
+    # ---- the relay (the Mac mini) ------------------------------------------------------------------------------
+    @app.post("/relay/next")
+    async def relay_next():
+        return {"job": await hub.next()}
+
+    @app.post("/relay/result")
+    async def relay_result(request: Request):
+        raw = await request.body()
+        if len(raw) > MAX_RESULT_BYTES:
+            return error("too_large", 413)
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            return error("invalid_request")
+        if not isinstance(d, dict) or type(d.get("status")) is not int:
+            return error("invalid_request")
+        return {"ok": hub.deliver(d.get("id"), d["status"], d.get("body"))}
+
+    # ---- the web app (web/dist, built by `npm run build`) ------------------------------------------------------
+    dist = cfg.web_dist.resolve()
+
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def page(path: str):
+        if path.startswith(("api/", "relay/")):
+            return error("not_found", 404)
+        index = dist / "index.html"
+        if not index.is_file():
+            return HTMLResponse("The web app isn't built yet: run npm run build in web/.", status_code=503)
+        wanted = (dist / path).resolve() if path else index
+        if wanted.is_file() and wanted.is_relative_to(dist):
+            cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+            return FileResponse(wanted, headers={"Cache-Control": cache})
+        if "." in path.rsplit("/", 1)[-1]:
+            return error("not_found", 404)          # a missing file, not a page
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+    return app
+
+
+def load(env: dict[str, str] | None = None) -> tuple[Settings, PlatformAuth, HostedConfig]:
+    """From the platform's Secrets. Raises NotSet naming what's missing; never prints a value."""
+    env = dict(os.environ) if env is None else env
+    values = {n: (env.get(n) or "").strip() for n in NEEDS}
+    missing = [n for n, v in values.items() if not v]
+    if missing:
+        raise NotSet("Missing: " + ", ".join(missing))
+    origin = values["APP_ORIGIN"].rstrip("/")
+    if not origin.startswith("https://"):
+        raise NotSet("APP_ORIGIN must start with https://.")
+    settings = load_settings({k: v for k, v in env.items() if k != "PLATEWISE_DEPTH"})  # (no model here, whatever is set)
+    auth = PlatformAuth(env.get("CURSOR_APP_ID") or "", env.get("CURSOR_APP_IDENTITY_ISSUER") or "")   # (both set by the platform)
+    dist = Path(env["PLATEWISE_WEB_DIST"]) if env.get("PLATEWISE_WEB_DIST") else WEB_DIST
+    return settings, auth, HostedConfig(values["ALLOWED_ACCOUNT"], values["RELAY_KEY_ID"], origin, dist)
+
+
+def app() -> FastAPI:
+    """Factory for uvicorn: `uvicorn --factory platewise_api.hosted.app:app --workers 1`."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    settings, auth, cfg = load()
+    return create_hosted_app(settings, auth, cfg)

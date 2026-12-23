@@ -108,5 +108,9 @@ HF_HOME=.models .venv-depth/bin/python -m pytest tests/test_depth_model.py   # t
 
 ## Before it is reachable by anyone else
 
-It listens on 127.0.0.1 only. It has no sign-in and no rate limit, so anyone
-who could reach it could spend the key. Add both before hosting it.
+This local server listens on 127.0.0.1 only. It has no sign-in, and its rate
+limit is off unless `PLATEWISE_RATE_LIMIT=1`, so never expose it directly. To
+use Platewise away from home, use the hosted app instead: it has Grok Build's
+signed sign-in on every request, a rate limit that is always on, and depth
+from this Mac through an outbound relay. See [HOSTING.md](HOSTING.md). It is
+not deployed yet.
