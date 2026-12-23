@@ -25,7 +25,8 @@ RS256 JWT. `hosted/auth.py` is the one place that reads it. It makes the same ch
 - the issuer, the audience (this app's id) and the expiry (60 s of tolerance);
 - `ver` 2 and `kind`.
 
-Anything else counts as nobody. No plain header can name anyone, and the older `x-cursor-identity` is not read. The check
+Anything else counts as nobody. No plain header can name anyone, and the older `x-cursor-identity` is not read. The code is adapted almost line for line from the Sim's `hosted/auth.py`. The only changes are that it takes the
+header values as a list (Starlette) and adds `Identity.is_account()`. The check
 runs on **every** request: pages, files, `/api/health`, `POST /api/depth` and `POST /api/analyze/*`.
 
 | Caller | Gets |
@@ -60,26 +61,38 @@ A depth request then takes these steps:
 **Time budget.** The hosted app waits at most 4.5 s for one job, and the relay gives the Mac at most 4.2 s (less if the job
 waited). Both are under the browser's 5 s limit.
 
+**Measured so far: loopback only.** The hosted app, the relay and the Mac's server with the real model on the Apple GPU,
+all on one Mac: 30 of 30 requests succeeded, p50 198 ms, p95 246 ms, max 265 ms. That run had no internet and no TLS. The
+real path adds the browser's upload to the host, the host-to-Mac hop both ways, and a TLS handshake for each relay
+request. It has **not** been measured: after deploying, time a few photos before relying on "inside 5 s".
+
 **Fallback.** Depth never blocks logging:
 
 | Situation | What the browser gets | How fast |
 | --- | --- | --- |
-| No relay connected (Mac off, relay stopped) | `depth_unavailable` | at once, no waiting |
+| No relay seen in the last 5 s (Mac off, relay stopped) | `depth_unavailable` | at once, no waiting |
+| The relay just died (its poll hung up), or it is between two polls | `depth_unavailable` | about 1 s (the pickup grace) |
 | Relay up but the Mac's server is down | `depth_unavailable` | quickly |
 | The Mac is too slow | `depth_timeout` | within 4.5 s |
 | The model's one slot is busy | `depth_busy` | |
 
-The relay counts as connected while a poll is open, or for 35 s after one ended. In every case the web app sizes the
-portion from the photo alone ("Visual estimate", "Estimated without depth"). Claude's analysis is made by the hosted app,
-so it still works.
+The relay counts as seen while a poll is open, or for 5 s after one ended. When no poll is open at that moment, a job
+waits only 1 s for the relay's next one; a live relay opens it within milliseconds. A poll whose relay hangs up is ended
+within 0.5 s, so a dead relay's poll can't take a job. In every case the web app sizes the portion from the photo alone
+("Visual estimate", "Estimated without depth"). Claude's analysis is made by the hosted app, so it still works.
 
 **The depth model never runs on Grok Build.** On a CPU one estimate took about 8 s, past the browser's 5 s. The hosted app
 passes the relay-backed depth service to the API, so the model code is never imported there.
 
-**One process.** The queue of jobs and the waiting long poll meet in the hosted app's memory. So run it as **one
-long-lived server process** (`--workers 1`), not as a serverless function that may start a fresh copy for each request.
-If the relay's connection drops just as it was given a job, that one photo times out and falls back. The next one goes
-through.
+**One process, so a container.** The queue of jobs and the waiting long poll meet in the hosted app's memory. So it must
+run as **one long-lived server process** (`--workers 1`), in a container: `backend/Dockerfile.hosted`. A serverless
+function (the Sim's default) won't work, because the host may start a fresh copy for each request; then the relay's poll
+and the browser's request would land in different copies, and depth would always fall back. If the relay's connection
+drops just as it was given a job, that one photo times out and falls back. The next one goes through.
+
+**Not verified on the platform yet.** That Grok Build runs exactly one instance of the container, and lets a request stay
+open for about 25 s, is assumed from the Sim's container option, not tested. Check both after deploying: `/api/health`
+says `"depth": "ready"` only while the relay's poll reaches the same instance as the page.
 
 ## Rate limit
 
@@ -96,6 +109,14 @@ Wait a moment and try again.", and a depth call simply falls back. Locally the l
 `PLATEWISE_RATE_LIMIT=1`, so the depth benchmark still runs.
 
 ## Running the hosted app (later, not now)
+
+The container route: `backend/Dockerfile.hosted`, built from the repository root. It builds `web/dist` in a Node stage,
+installs `backend/requirements.txt` only (never `requirements-depth.txt`), and starts one server process. `.dockerignore`
+keeps every `.env`, the venvs, the model weights and the eval photos out of the image. As with the Sim's
+`hosted/Dockerfile`, Grok Build uses it when it is in the root as `Dockerfile.vercel`, with `vercel.json` set to
+`{"framework": "container"}`. Neither file is in the root yet.
+
+Without the container, the steps are:
 
 1. Build the web app: `cd web && npm ci && npm run build` (makes `web/dist`).
 2. Install the backend's runtime packages only: `pip install -r backend/requirements.txt`. Never install

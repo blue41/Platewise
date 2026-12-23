@@ -4,6 +4,8 @@ POST /api/analyze included), and only the relay's key on /relay. Local developme
 from __future__ import annotations
 
 import base64
+import re
+from pathlib import Path
 import json
 import time
 
@@ -182,3 +184,20 @@ def test_no_key_or_identity_is_sent_to_the_browser(app):
     h = kit.person()
     for r in (app.get("/", headers=h), app.get("/api/health", headers=h), app.post("/api/analyze/meal", json=kit.meal_body(), headers=h)):
         assert "test-placeholder-not-a-key" not in r.text and h[HEADER] not in r.text and "user_ian" not in r.text
+
+
+WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
+
+
+@pytest.mark.skipif(not (WEB_DIST / "index.html").is_file(), reason="web/dist not built (npm run build)")
+def test_the_real_web_build_is_served_behind_the_sign_in():
+    from platewise_api.hosted.app import HostedConfig, create_hosted_app
+    app = TestClient(create_hosted_app(kit.settings(), kit.auth(), HostedConfig(kit.IAN, kit.RELAY_SUB, kit.ORIGIN, WEB_DIST), client=kit.AnyClient()))
+    index = app.get("/", headers=kit.person())
+    assert index.status_code == 200 and "text/html" in index.headers["content-type"]
+    assets = ["/" + a.removeprefix("./").lstrip("/") for a in re.findall(r'(?:src|href)="((?:\./|/)[^"]+)"', index.text)]
+    assert any(a.endswith(".js") for a in assets)
+    for a in assets:
+        r = app.get(a, headers=kit.person())
+        assert r.status_code == 200, a
+        assert app.get(a).status_code == 401, a                 # and nothing of it without the sign-in

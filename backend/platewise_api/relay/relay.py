@@ -39,6 +39,7 @@ RETRY_S = (1.0, 2.0, 5.0, 10.0, 30.0)         # after the hosted app could not b
 MIN_LEFT_MS = 300                             # a job with less time left than this is not worth starting
 MAX_LOCAL_S = 4.2                             # the most one job may take here: inside the hosted app's 4.5 s
 JOB_KEYS = {"image", "focal_35mm", "reference"}
+MAX_ANSWER = 16 * 1024 * 1024                 # above the largest depth request the hosted app accepts (8 MB)
 ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -91,7 +92,7 @@ class HostClient:
             c.request("POST", path, body=json.dumps(body).encode(),
                       headers={"Content-Type": "application/json", "User-Agent": "platewise-relay", KEY_HEADER: self._key})
             a = c.getresponse()
-            got = a.read(4 * 1024 * 1024)
+            got = a.read(MAX_ANSWER)
             if a.status != 200:     # (a redirect or 401/403 is the platform's sign-in: the key was not accepted)
                 raise HostDown(f"HTTP {a.status}" + (" (the API key is not accepted)" if a.status in (301, 302, 303, 307, 308, 401, 403) else ""))
             return json.loads(got)

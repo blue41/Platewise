@@ -14,6 +14,7 @@ Local development is unchanged: `uvicorn --factory platewise_api.app:app` has no
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import logging
@@ -43,6 +44,9 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "same-origin",
     "X-Frame-Options": "DENY",
     "Content-Security-Policy": "frame-ancestors 'none'",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Strict-Transport-Security": "max-age=31536000",
 }
 
 
@@ -75,43 +79,73 @@ def _cross_site(request: Request, origin: str) -> bool:
     return request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none")
 
 
+class IdentityCheck:
+    """Grok Build's signed identity on every request, as plain ASGI middleware (so the relay's long poll still sees the
+    relay hang up). Puts the caller in scope["state"]["caller"] for the rate limit."""
+
+    def __init__(self, app, auth: Any, cfg: HostedConfig):
+        self.app, self.auth, self.cfg, self.origin = app, auth, cfg, cfg.origin.rstrip("/")
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan":
+            return await self.app(scope, receive, send)
+        if scope["type"] != "http":
+            return await send({"type": "websocket.close", "code": 1008})     # (no websockets here)
+        request = Request(scope)
+        path, cfg = scope["path"], self.cfg
+        who = self.auth.identify(request.headers.getlist(HEADER))
+        if who is None:
+            return await _refuse(401, path, "")(scope, receive, send)
+        state = scope.setdefault("state", {})
+        if who.kind == "key":
+            if not cfg.relay_key_id or not hmac.compare_digest(who.name.encode(), cfg.relay_key_id.encode()):
+                return await _refuse(403, path, "This key isn't allowed.")(scope, receive, send)
+            if scope["method"] != "POST" or path not in RELAY_PATHS:
+                return await _refuse(403, path, "A key can't use the app.")(scope, receive, send)
+            state["caller"] = "relay"
+            return await self.app(scope, receive, send)
+        if path.startswith("/relay/"):
+            return await _refuse(403, path, "Only the Mac's relay may use this address.")(scope, receive, send)
+        if not who.is_account(cfg.allowed_account):
+            return await _refuse(403, path, "This account isn't invited to Platewise.")(scope, receive, send)
+        if scope["method"] not in ("GET", "HEAD") and _cross_site(request, self.origin):
+            return await _refuse(403, path, "That request came from another site.")(scope, receive, send)
+        state["caller"] = "account:" + who.account(cfg.allowed_account)
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                have = {k.lower() for k, _ in message.get("headers", [])}
+                message = {**message, "headers": [*message.get("headers", []),
+                           *[(k.lower().encode(), v.encode()) for k, v in SECURITY_HEADERS.items() if k.lower().encode() not in have]]}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def create_hosted_app(settings: Settings, auth: Any, cfg: HostedConfig, client: Any = _FROM_SETTINGS,
                       hub: RelayHub | None = None, limiter: Limiter | None = None, contract: Contract | None = None) -> FastAPI:
     """auth: anything with identify(values) -> Identity | None (PlatformAuth in production, tests hand in their own keys)."""
     hub = hub or RelayHub()
     app = create_app(settings, client=client, contract=contract, depth=RelayDepth(hub), limiter=limiter or Limiter())
     app.state.hub = hub
-    origin = cfg.origin.rstrip("/")
 
-    @app.middleware("http")
-    async def identity(request: Request, call_next):
-        path = request.url.path
-        who = auth.identify(request.headers.getlist(HEADER))
-        if who is None:
-            return _refuse(401, path, "")
-        if who.kind == "key":
-            if not cfg.relay_key_id or not hmac.compare_digest(who.name.encode(), cfg.relay_key_id.encode()):
-                return _refuse(403, path, "This key isn't allowed.")
-            if request.method != "POST" or path not in RELAY_PATHS:
-                return _refuse(403, path, "A key can't use the app.")
-            request.state.caller = "relay"
-            return await call_next(request)
-        if path.startswith("/relay/"):
-            return _refuse(403, path, "Only the Mac's relay may use this address.")
-        if not who.is_account(cfg.allowed_account):
-            return _refuse(403, path, "This account isn't invited to Platewise.")
-        if request.method not in ("GET", "HEAD") and _cross_site(request, origin):
-            return _refuse(403, path, "That request came from another site.")
-        request.state.caller = "account:" + who.account(cfg.allowed_account)
-        response = await call_next(request)
-        for k, v in SECURITY_HEADERS.items():
-            response.headers.setdefault(k, v)
-        return response
+    app.add_middleware(IdentityCheck, auth=auth, cfg=cfg)      # added last, so it runs first, before the rate limit
 
     # ---- the relay (the Mac mini) ------------------------------------------------------------------------------
     @app.post("/relay/next")
-    async def relay_next():
-        return {"job": await hub.next()}
+    async def relay_next(request: Request):
+        """The long poll. Ended as soon as the relay hangs up, so a dead relay's poll can't take a job."""
+        poll = asyncio.ensure_future(hub.next())
+        try:
+            while not poll.done():
+                await asyncio.wait({poll}, timeout=0.5)
+                if not poll.done() and await request.is_disconnected():
+                    poll.cancel()
+                    return Response(status_code=499)
+            return {"job": poll.result()}
+        finally:
+            if not poll.done():
+                poll.cancel()
 
     @app.post("/relay/result")
     async def relay_result(request: Request):

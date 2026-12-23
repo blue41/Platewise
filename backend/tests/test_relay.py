@@ -218,3 +218,44 @@ def test_the_relay_keeps_trying_when_the_hosted_app_is_down(monkeypatch):
     relay.stop()
     t.join(2)
     assert not t.is_alive()
+
+
+def _open_poll_then_hang_up(url: str, hub: RelayHub) -> None:
+    """A relay that dies mid-poll: its connection closes without a word."""
+    import socket as _s
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    c = _s.create_connection((u.hostname, u.port))
+    c.sendall((f"POST /relay/next HTTP/1.1\r\nHost: {u.hostname}\r\nContent-Type: application/json\r\n"
+               f"x-cursor-app-token: {kit.RELAY_KEY}\r\nContent-Length: 2\r\n\r\n{{}}").encode())
+    deadline = time.monotonic() + 5
+    while hub.polls_open == 0:
+        assert time.monotonic() < deadline, "the poll never opened"
+        time.sleep(0.01)
+    c.close()
+
+
+def test_a_relay_that_dies_mid_poll_is_noticed_within_a_second_and_its_poll_takes_no_job(tmp_path, monkeypatch):
+    hub = RelayHub()                                            # the real windows: 25 s poll, 5 s seen, 1 s grace
+    with Stack(tmp_path, monkeypatch, kit.free_port(), hub) as s:
+        _open_poll_then_hang_up(s.host.url, hub)
+        deadline = time.monotonic() + 3
+        while hub.polls_open:
+            assert time.monotonic() < deadline, "the dead relay's poll was never ended"
+            time.sleep(0.05)
+        assert hub.connected                                    # seen moments ago...
+        r, _, took = s.depth()                                  # ...but nothing picks the job up: falls back in about 1 s
+        assert r.status_code == 503 and r.json()["error"]["code"] == "depth_unavailable" and took < 2.0
+        assert s.analyze().status_code == 200
+
+
+def test_a_job_waits_out_the_gap_between_two_polls():
+    async def go():
+        hub = RelayHub(pickup_grace_s=1.0)
+        hub.last_seen = time.monotonic()                        # a live relay, between two polls
+        job = asyncio.create_task(hub.run({"image": {}}))
+        await asyncio.sleep(0.2)
+        got = await hub.next(0.5)                               # its next poll arrives
+        hub.deliver(got["id"], 200, {"ok": 1})
+        assert (await job)["status"] == 200
+    asyncio.run(go())

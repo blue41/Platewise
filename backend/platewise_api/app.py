@@ -49,6 +49,23 @@ def error(code: str, status: int | None = None) -> JSONResponse:
 _FROM_SETTINGS: Any = object()
 
 
+class RateLimit:
+    """The API rate limit, as plain ASGI middleware (so a long poll still sees its caller hang up)."""
+
+    def __init__(self, app, limiter: Limiter):
+        self.app, self.limiter = app, limiter
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            kind = ratelimit.group(scope["method"], scope["path"])
+            # The hosted app's identity check puts the signed-in account here; locally, the client's address.
+            caller = scope.get("state", {}).get("caller") or (scope.get("client") or ("?",))[0]
+            if kind is not None and not self.limiter.allow(caller, kind):
+                log.warning("rate limited kind=%s", kind)
+                return await error("rate_limited", 429)(scope, receive, send)
+        await self.app(scope, receive, send)
+
+
 def create_app(settings: Settings | None = None, client: Any = _FROM_SETTINGS, contract: Contract | None = None,
                depth: Any = None, limiter: Limiter | None = None) -> FastAPI:
     """Builds the app. Tests pass their own settings, a stand-in client (None: not configured) and depth service.
@@ -68,15 +85,7 @@ def create_app(settings: Settings | None = None, client: Any = _FROM_SETTINGS, c
     if limiter is None and settings.rate_limit:
         limiter = Limiter()
     if limiter is not None:
-        @app.middleware("http")
-        async def rate_limit(request: Request, call_next):
-            kind = ratelimit.group(request.method, request.url.path)
-            # The hosted app's identity check puts the signed-in account here; locally, the client's address.
-            caller = getattr(request.state, "caller", None) or (request.client.host if request.client else "?")
-            if kind is not None and not limiter.allow(caller, kind):
-                log.warning("rate limited kind=%s", kind)
-                return error("rate_limited", 429)
-            return await call_next(request)
+        app.add_middleware(RateLimit, limiter=limiter)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_: Request, exc: StarletteHTTPException):

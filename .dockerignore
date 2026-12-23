@@ -1,0 +1,16 @@
+# Nothing secret, heavy or local goes into a container image.
+**/.env
+**/.env.*
+!**/.env.example
+backend/.venv/
+backend/.venv-depth/
+backend/.vendor/
+backend/.models/
+backend/.cache/
+**/__pycache__/
+web/node_modules/
+web/dist/
+eval/depth/pairs/
+build/
+Screenshots/
+.git/
