@@ -75,8 +75,7 @@ What wakes whom is Postgres `LISTEN`/`NOTIFY`, so nothing waits on a timer:
    `NOTIFY pw_done`.
 5. The browser's copy wakes, checks that the answer looks like a depth frame, returns it and deletes the row.
 
-Each waiting side also looks at the table again every 0.25 s (the poll: every 1 s), so a missed notification costs at most
-that long. Every time is taken from the database's clock, so copies whose clocks differ still agree. The photo is kept
+Each waiting side also looks at the table again every 0.25 s, so a missed notification costs at most that long. Every time is taken from the database's clock, so copies whose clocks differ still agree. The photo is kept
 only while its request lasts.
 
 `tests/test_hosted_serverless.py` runs this on a real, throwaway Postgres (a folder in `/tmp`, a unix socket, no
@@ -92,9 +91,14 @@ Pickup there takes well under 0.5 s.
 **Time budget.** The hosted app waits at most 4.5 s for one job, and the relay gives the Mac at most 4.2 s (less if the job
 waited). Both are under the browser's 5 s limit.
 
-**Measured so far: loopback only.** The hosted app, the relay and the Mac's server with the real model on the Apple GPU,
-all on one Mac, through the in-memory hub: 30 of 30 requests succeeded, p50 198 ms, p95 246 ms, max 265 ms. That run had
-no internet, no TLS and no Postgres. The real path adds the browser's upload to the host, the host-to-Mac hop both ways,
+**Measured so far: loopback only.** All on one Mac, with the real model on the Apple GPU:
+
+| Path | Requests | Whole depth request | Pickup |
+| --- | --- | --- | --- |
+| through Postgres: the relay polling copy A, the photos sent to copy B (a throwaway local Postgres) | 30 of 30 | p50 214 ms, p95 265 ms | p50 31 ms, max 44 ms |
+| through the in-memory hub (one process) | 30 of 30 | p50 198 ms, p95 246 ms | |
+
+Those runs had no internet and no TLS, and the database was on the same Mac. The real path adds the browser's upload to the host, the host-to-Mac hop both ways,
 a TLS handshake for each relay request, and a few database round trips (each request opens its own connection, since a
 serverless copy can't keep one). It has **not** been measured: after deploying, time a few photos before relying on
 "inside 5 s".
@@ -122,13 +126,17 @@ passes the relay-backed depth service to the API, so the model code is never imp
 
 ### Request sizes
 
-A serverless function takes a request body of at most **4.5 MB** by default; a larger one gets `413` from the host itself.
+A serverless function on Vercel takes a request body of at most **4.5 MB** by default; a larger one gets `413` from the
+host itself. Grok Build's own limit is assumed to be the same and is not verified.
 The web app's uploads fit well under that:
 
 | Upload | Real photo | Worst case (noise, square, the web app's JPEG quality) |
 | --- | --- | --- |
-| depth photo, 768 px | about 85 KB | 0.51 MB |
-| analysis photo, 1568 px | about 170 KB | 2.1 MB |
+| depth photo, 768 px, JPEG 0.85 | about 85 KB | 0.57 MB |
+| analysis photo, 1568 px, JPEG 0.8 | about 170 KB | 2.1 MB |
+
+The web app always re-encodes a photo as a JPEG at these sizes before upload, even a small one. The figures are from the
+same encoding done in Python; a browser's JPEG encoder gives sizes of the same order.
 
 So the hosted app takes at most **4 MB** per request and **1.5 MB** per depth request, both under the host's limit.
 Anything bigger is refused with `413 too_large`: a depth request then falls back to the visual estimate, and an analysis
@@ -165,7 +173,7 @@ root:
 | File | What it does |
 | --- | --- |
 | `api/index.py` | the function's entry: `app`, an ASGI callable (`backend/platewise_api/hosted/serverless.py`) |
-| `vercel.json` | sends **every** address to that function, so pages and files are behind the sign-in too. It bundles `backend/platewise_api/**` and `web/dist/**` with the function |
+| `vercel.json` | sends **every** address to that function, so pages and files are behind the sign-in too. The same as the Sim's: its function serves the Sim's pages from the uploaded files in the same way |
 | `cursor-app.json` | `{"database": "postgres"}`: the platform provides the database and its `DATABASE_URL` |
 | `requirements.txt` | the function's packages: the backend's runtime packages and the Postgres driver. Never the model runtime (a test keeps it equal to `backend/requirements.txt`) |
 | `.vercelignore` | what the upload leaves out: every `.env`, the venvs, the model weights, the eval photos, the iOS app and the tests. It does **not** leave out `web/dist` |
@@ -192,13 +200,18 @@ Steps:
 
 **Not verified on the platform yet:**
 
-- that its publish uploads the working folder (so `web/dist` goes with it, as `.vercelignore` expects);
-- that `includeFiles` in `vercel.json` bundles `web/dist` with the function;
+- that its publish uploads the working folder (so `web/dist` goes with it, as `.vercelignore` expects), and that the
+  function can read those files, as the Sim's reads its pages;
 - that a 20 s request is allowed (the host's default is far longer);
-- that its Postgres allows `LISTEN`/`NOTIFY`. Some connection poolers in transaction mode don't pass notifications on.
-  Then pickup still works through the 0.25 s and 1 s re-checks, just slower.
+- that notifications get through. **Use the database's direct connection string** for `DATABASE_URL`, not a pooled one
+  in transaction mode: such a pooler doesn't pass `LISTEN`/`NOTIFY` on. Without notifications, pickup still works through
+  the 0.25 s re-checks, a little slower (tested: still under 0.5 s on a local database).
 
 Check all four after the first publish (see below).
+
+**Running cost.** The relay's long poll keeps one function invocation and one database connection busy around the clock
+(a new one every 20 s), whether or not anyone is logging food. The Sim idles at one poll a minute. If that cost matters,
+stop the relay when away from the app; depth then falls back to the visual estimate.
 
 ### Check after deploying
 

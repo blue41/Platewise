@@ -10,9 +10,10 @@ Pickup is still immediate. Postgres LISTEN/NOTIFY wakes the waiting side the mom
                                                     ... the Mac answers; POST /relay/result (any copy):
     wakes on its id; reads the answer  <----------  UPDATE the job's answer; NOTIFY pw_done, id
 
-Each side also looks again every RECHECK_S, so a notification that was missed costs at most that long. Every time
+Each side also looks again every RECHECK_S, so a notification that was missed costs at most that long, and pickup stays
+within about RECHECK_S even where no notification arrives at all (a pooler in transaction mode doesn't pass them on). Every time
 comes from the database's clock, so copies with different clocks still agree. Rows last only as long as a request:
-each depth request deletes its own job, and old leftovers are swept.
+each depth request deletes its own job, and leftovers (a copy stopped mid-request) are swept at every relay poll.
 
 The same rules as relay_hub.RelayHub: a job waits at most DEADLINE_S; with no relay seen in SEEN_FOR_S it fails at once
 (depth_unavailable); with no poll open right now it waits PICKUP_GRACE_S for one. The rate limit counts with the same
@@ -34,7 +35,7 @@ from .relay_hub import DEADLINE_S, PICKUP_GRACE_S, SEEN_FOR_S
 log = logging.getLogger("platewise_api.hosted")
 
 POLL_WAIT_S = 20.0          # one /relay/next: well inside the host's function time limit
-RECHECK_S = 0.25            # looking again in case a notification was missed
+RECHECK_S = 0.25            # looking again in case a notification was missed (both sides)
 KEEP_S = 120.0              # leftovers older than this are swept
 LOCK = 7_264_802            # pg_advisory_xact_lock for the schema (the Sim's number + 1)
 NOW = "extract(epoch from clock_timestamp())::double precision"
@@ -134,6 +135,7 @@ class PgHub:
         conn = await self.store.connect()
         try:
             await conn.execute("LISTEN pw_jobs")
+            await conn.execute(f"DELETE FROM pw_relay_jobs WHERE created < {NOW} - %s", (KEEP_S,))     # no photo lingers
             await conn.execute(f"INSERT INTO pw_relay_presence (relay, seen, polling_until) VALUES (%s, {NOW}, {NOW} + %s)"
                                f" ON CONFLICT (relay) DO UPDATE SET seen = {NOW}, polling_until = {NOW} + %s", (relay, wait, wait))
             loop = asyncio.get_running_loop()
@@ -149,7 +151,7 @@ class PgHub:
                 left = end - loop.time()
                 if left <= 0:
                     return None
-                async for note in conn.notifies(timeout=min(1.0, left), stop_after=1):
+                async for note in conn.notifies(timeout=min(RECHECK_S, left), stop_after=1):
                     pass
         finally:
             try:

@@ -293,7 +293,6 @@ def test_the_deploy_files_match_the_live_sims():
     vercel = json.loads((ROOT / "vercel.json").read_text())
     assert vercel["builds"][0]["src"] == "api/index.py" and vercel["builds"][0]["use"] == "@vercel/python"
     assert vercel["routes"] == [{"src": "/(.*)", "dest": "/api/index.py"}]          # every address goes through the sign-in
-    assert "web/dist/**" in vercel["builds"][0]["config"]["includeFiles"]
     assert json.loads((ROOT / "cursor-app.json").read_text()) == {"database": "postgres"}
     packages = lambda p: sorted(l.strip() for l in p.read_text().splitlines() if l.strip() and not l.startswith("#"))
     assert packages(ROOT / "requirements.txt") == packages(ROOT / "backend" / "requirements.txt")
@@ -319,7 +318,7 @@ def _jpeg_body(edge: int, quality: int = 80, square: bool = True) -> dict:
 def test_a_depth_photo_fits_well_under_the_hosts_limit_and_oversize_is_refused(tmp_path):
     host_limit = 4.5 * 1024 * 1024
     assert HOSTED_MAX_BODY_BYTES < host_limit and HOSTED_MAX_DEPTH_BYTES < HOSTED_MAX_BODY_BYTES
-    worst = json.dumps({"image": _jpeg_body(768), "focal_35mm": 26})                  # the web app's 768 px, at its worst
+    worst = json.dumps({"image": _jpeg_body(768, 85), "focal_35mm": 26})              # the web app's 768 px, JPEG 0.85, at its worst
     assert len(worst) < HOSTED_MAX_DEPTH_BYTES / 2, len(worst)
     app = TestClient(kit.hosted(tmp_path))
     r = app.post("/api/depth", content=worst, headers={**kit.person(), "content-type": "application/json"})
@@ -354,3 +353,36 @@ def test_without_its_database_a_copy_refuses_rather_than_skipping_the_sign_in_or
     for path, body in (("/api/depth", kit.depth_body()), ("/api/analyze/meal", kit.meal_body())):
         r = app.post(path, json=body, headers=kit.person())
         assert r.status_code == 500 and r.json() == {"error": {"code": "server_problem"}}, path
+
+
+def test_without_notifications_pickup_still_comes_from_the_quick_recheck(tmp_path, db, monkeypatch):
+    """As behind a pooler in transaction mode, which passes no LISTEN/NOTIFY on: every wait just runs out."""
+    import psycopg
+
+    async def silent(self, *, timeout=None, stop_after=None):
+        await asyncio.sleep(timeout or 0)
+        return
+        yield                                                  # (an async generator that never yields)
+    monkeypatch.setattr(psycopg.AsyncConnection, "notifies", silent)
+    with mac_server() as mac, kit.Server(kit.Platform(copy(tmp_path / "a", db))) as a, kit.Server(kit.Platform(copy(tmp_path / "b", db))) as b:
+        relay = start_relay(a.url, monkeypatch, mac.port)
+        wait_until(lambda: health(b.url) == "ready")
+        for n in range(3):
+            r, sent, took = depth(b.url)
+            assert r.status_code == 200
+            picked = relay.picked[n][1] - sent
+            assert picked < 0.5, f"picked up after {picked:.2f} s"        # the 0.25 s re-check, never Sim's 2 s poll
+            assert took < 2.0
+        relay.stop()
+
+
+def test_a_photo_left_by_a_stopped_copy_is_swept_at_the_next_relay_poll(db):
+    async def go():
+        hub = PgHub(PgStore(db), poll_wait_s=0.1)
+        conn = await hub.store.connect()
+        await conn.execute("INSERT INTO pw_relay_jobs (id, created, body) VALUES ('left-behind', extract(epoch from clock_timestamp()) - 600, '{\"image\": {}}')")
+        assert await hub.next() is None                         # too old to hand out...
+        n = await (await conn.execute("SELECT count(*) FROM pw_relay_jobs")).fetchone()
+        await conn.close()
+        assert n[0] == 0                                        # ...and gone from the database
+    asyncio.run(go())

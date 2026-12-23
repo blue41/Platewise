@@ -43,8 +43,8 @@ log = logging.getLogger("platewise_api.hosted")
 RELAY_PATHS = ("/relay/next", "/relay/result")
 MAX_RESULT_BYTES = 2 * 1024 * 1024            # one depth frame is about 130 KB
 #: Request caps when hosted, under a serverless host's 4.5 MB request body limit. The web app uploads a depth photo at
-#: 768 px (about 85 KB for a real photo, 0.51 MB for the worst case, noise) and an analysis photo at 1568 px (worst case
-#: 2.1 MB). Anything over these is refused with too_large: a depth request then falls back to the visual estimate.
+#: 768 px, JPEG 0.85 (about 85 KB for a real photo, 0.57 MB for the worst case, noise), and an analysis photo at 1568 px,
+#: JPEG 0.8 (worst case 2.1 MB). Anything over these is refused with too_large: a depth request then falls back.
 HOSTED_MAX_BODY_BYTES = 4 * 1024 * 1024
 HOSTED_MAX_DEPTH_BYTES = 1536 * 1024
 RELAY_ID = re.compile(r"[0-9a-f]{1,32}")
