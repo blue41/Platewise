@@ -5,12 +5,16 @@ installed yet: this page says how to run each part when that happens.
 
 ```
 browser --HTTPS--> hosted app (Grok Build, private)  <--HTTPS, outbound only--  relay on the Mac mini --> Platewise server
-                    web/dist + /api, Claude key            long poll /relay/next                       127.0.0.1:8787,
-                    in its Secrets                                                                      model on the Apple GPU
+                    serverless function: web/dist + /api     long poll /relay/next                     127.0.0.1:8787,
+                    Claude key in its Secrets                                                           model on the Apple GPU
+                        |
+                    Postgres: relay jobs, relay presence, rate counters (shared by every copy)
 ```
 
-- **The hosted app** (`platewise_api/hosted/`) serves the built web app (`web/dist`) and `/api` from one origin. It makes
-  the Claude calls itself, with the key in its own Secrets. It never loads the depth model.
+- **The hosted app** (`platewise_api/hosted/`) runs the way the live Sim does: a serverless Python function
+  (`api/index.py`, `vercel.json`) with a Postgres database (`cursor-app.json`, `{"database": "postgres"}`). It serves the
+  built web app (`web/dist`) and `/api` from one origin, behind the sign-in. It makes the Claude calls itself, with the key
+  in its own Secrets. It never loads the depth model.
 - **The relay** (`platewise_api/relay/`) runs on the Mac mini. It listens on nothing: it opens a connection out to the
   hosted app and forwards depth requests to the Platewise server on the Mac, which runs the model on the Apple GPU.
 - **Local development is unchanged.** `uvicorn --factory platewise_api.app:app` and `npm run dev` work as before, with no
@@ -42,61 +46,106 @@ signed `sub`, exactly. That is the same rule as the Sim.
 
 ## Depth through the relay
 
-The relay keeps one **long poll** open: `POST /relay/next` waits up to 25 s and is answered **the moment** a depth job
-arrives. So pickup is immediate, not on the Sim's 2 s poll, and depth still fits in the browser's 5 s. When a poll ends
+The relay keeps one **long poll** open: `POST /relay/next` waits up to 20 s and is answered **the moment** a depth job is
+stored. So pickup is immediate, not on the Sim's 2 s poll, and depth still fits in the browser's 5 s. When a poll ends
 empty, the relay opens the next one at once. When a job arrives, it hands the job to a worker thread and opens the next
 poll before the job is done.
 
-A depth request then takes these steps:
+### Separate copies share it through Postgres
 
-1. The browser sends `POST /api/depth` to the hosted app. The app checks the identity and the rate limit, then queues one
-   job.
-2. The waiting `/relay/next` returns the job: the image, the focal length, the scale reference and the time left. In the
-   tests, pickup takes well under 0.5 s.
+A serverless host starts copies of the function as it likes, and may run several at once. So the relay's long poll and
+a browser's depth request can land in **different copies**. Everything they share is in Postgres (`hosted/pgstore.py`):
+
+| Table | What it holds | How long |
+| --- | --- | --- |
+| `pw_relay_jobs` | one depth job: the request, then the Mac's answer | as long as its request; each request deletes its own row, and leftovers older than 2 minutes are swept |
+| `pw_relay_presence` | when the relay last polled, and until when its current poll is open | one row per relay |
+| `pw_rate` | the rate-limit buckets, per account and kind of call | one row per account and kind |
+
+What wakes whom is Postgres `LISTEN`/`NOTIFY`, so nothing waits on a timer:
+
+1. The browser sends `POST /api/depth`, landing in any copy. The copy checks the identity and the rate limit, listens on
+   `pw_done`, stores the job and sends `NOTIFY pw_jobs`.
+2. The relay's waiting `/relay/next`, in any copy, is listening on `pw_jobs`. It wakes and claims the oldest unclaimed job
+   (`FOR UPDATE SKIP LOCKED`, so two polls never take the same one). It returns the job: the image, the focal length, the
+   scale reference and the time left.
 3. The relay posts it to `http://127.0.0.1:8787/api/depth` on the Mac, an address fixed in the code. On the Apple GPU this
    takes about 0.2 s p50.
-4. The relay posts the answer to `POST /relay/result`. The hosted app checks that it looks like a depth frame and returns it
-   to the browser.
+4. The relay posts the answer to `POST /relay/result`, in any copy. That copy stores the answer and sends
+   `NOTIFY pw_done`.
+5. The browser's copy wakes, checks that the answer looks like a depth frame, returns it and deletes the row.
+
+Each waiting side also looks at the table again every 0.25 s (the poll: every 1 s), so a missed notification costs at most
+that long. Every time is taken from the database's clock, so copies whose clocks differ still agree. The photo is kept
+only while its request lasts.
+
+`tests/test_hosted_serverless.py` runs this on a real, throwaway Postgres (a folder in `/tmp`, a unix socket, no
+network):
+
+- two copies of the app as two servers, with the relay polling one and the photos sent to the other, both ways round;
+- two relays polling two copies, where every job is taken once;
+- a copy that dies mid-poll, a Mac that is too slow, and the rate limit shared by both copies;
+- every request answered by a copy that has just started, end to end.
+
+Pickup there takes well under 0.5 s.
 
 **Time budget.** The hosted app waits at most 4.5 s for one job, and the relay gives the Mac at most 4.2 s (less if the job
 waited). Both are under the browser's 5 s limit.
 
 **Measured so far: loopback only.** The hosted app, the relay and the Mac's server with the real model on the Apple GPU,
-all on one Mac: 30 of 30 requests succeeded, p50 198 ms, p95 246 ms, max 265 ms. That run had no internet and no TLS. The
-real path adds the browser's upload to the host, the host-to-Mac hop both ways, and a TLS handshake for each relay
-request. It has **not** been measured: after deploying, time a few photos before relying on "inside 5 s".
+all on one Mac, through the in-memory hub: 30 of 30 requests succeeded, p50 198 ms, p95 246 ms, max 265 ms. That run had
+no internet, no TLS and no Postgres. The real path adds the browser's upload to the host, the host-to-Mac hop both ways,
+a TLS handshake for each relay request, and a few database round trips (each request opens its own connection, since a
+serverless copy can't keep one). It has **not** been measured: after deploying, time a few photos before relying on
+"inside 5 s".
 
 **Fallback.** Depth never blocks logging:
 
 | Situation | What the browser gets | How fast |
 | --- | --- | --- |
 | No relay seen in the last 5 s (Mac off, relay stopped) | `depth_unavailable` | at once, no waiting |
-| The relay just died (its poll hung up), or it is between two polls | `depth_unavailable` | about 1 s (the pickup grace) |
+| The relay just died, or it is between two polls | `depth_unavailable` | about 1 s (the pickup grace) |
 | Relay up but the Mac's server is down | `depth_unavailable` | quickly |
 | The Mac is too slow | `depth_timeout` | within 4.5 s |
 | The model's one slot is busy | `depth_busy` | |
+| The database can't be reached | `server_problem` | the web app logs without depth; analysis is refused too, since the rate limit can't be counted |
 
 The relay counts as seen while a poll is open, or for 5 s after one ended. When no poll is open at that moment, a job
 waits only 1 s for the relay's next one; a live relay opens it within milliseconds. A poll whose relay hangs up is ended
-within 0.5 s, so a dead relay's poll can't take a job. In every case the web app sizes the portion from the photo alone
+within 0.5 s where the host passes the hang-up on; otherwise at its 20 s end. Until then, a job that poll took gets no
+answer and times out (`depth_timeout`, within 4.5 s). In every case the web app sizes the portion from the photo alone
 ("Visual estimate", "Estimated without depth"). Claude's analysis is made by the hosted app, so it still works.
 
 **The depth model never runs on Grok Build.** On a CPU one estimate took about 8 s, past the browser's 5 s. The hosted app
-passes the relay-backed depth service to the API, so the model code is never imported there.
+passes the relay-backed depth service to the API, so the model code is never imported there. The root
+`requirements.txt` has no model runtime, and `.vercelignore` leaves the weights and venvs out of the upload.
 
-**One process, so a container.** The queue of jobs and the waiting long poll meet in the hosted app's memory. So it must
-run as **one long-lived server process** (`--workers 1`), in a container: `backend/Dockerfile.hosted`. A serverless
-function (the Sim's default) won't work, because the host may start a fresh copy for each request; then the relay's poll
-and the browser's request would land in different copies, and depth would always fall back. If the relay's connection
-drops just as it was given a job, that one photo times out and falls back. The next one goes through.
+### Request sizes
 
-**Not verified on the platform yet.** That Grok Build runs exactly one instance of the container, and lets a request stay
-open for about 25 s, is assumed from the Sim's container option, not tested. Check both after deploying: `/api/health`
-says `"depth": "ready"` only while the relay's poll reaches the same instance as the page.
+A serverless function takes a request body of at most **4.5 MB** by default; a larger one gets `413` from the host itself.
+The web app's uploads fit well under that:
+
+| Upload | Real photo | Worst case (noise, square, the web app's JPEG quality) |
+| --- | --- | --- |
+| depth photo, 768 px | about 85 KB | 0.51 MB |
+| analysis photo, 1568 px | about 170 KB | 2.1 MB |
+
+So the hosted app takes at most **4 MB** per request and **1.5 MB** per depth request, both under the host's limit.
+Anything bigger is refused with `413 too_large`: a depth request then falls back to the visual estimate, and an analysis
+says the photo is too large. Locally the limit stays 8 MB. The relay's `/relay/next` answer carries the depth request
+(at most 1.5 MB) and `/relay/result` the depth frame (about 130 KB): both fit too.
+
+### The container, if ever needed
+
+`backend/Dockerfile.hosted` still runs the same app as one long-lived process. Without `DATABASE_URL` it keeps the
+relay's state in that process's memory; with it, in Postgres as above. The serverless route is the one that matches the
+live Sim, and the one to use.
 
 ## Rate limit
 
-The hosted app always has it on (`hosted/ratelimit.py`). The limits are token buckets per signed-in account:
+The hosted app always has it on. The limits are token buckets per signed-in account, counted in Postgres (`pw_rate`), so
+every copy shares them. Without a database, they are counted in the one process's memory (`hosted/ratelimit.py`). The
+bucket math is the same in both:
 
 | Calls | Limit |
 | --- | --- |
@@ -110,18 +159,22 @@ Wait a moment and try again.", and a depth call simply falls back. Locally the l
 
 ## Running the hosted app (later, not now)
 
-The container route: `backend/Dockerfile.hosted`, built from the repository root. It builds `web/dist` in a Node stage,
-installs `backend/requirements.txt` only (never `requirements-depth.txt`), and starts one server process. `.dockerignore`
-keeps every `.env`, the venvs, the model weights and the eval photos out of the image. As with the Sim's
-`hosted/Dockerfile`, Grok Build uses it when it is in the root as `Dockerfile.vercel`, with `vercel.json` set to
-`{"framework": "container"}`. Neither file is in the root yet.
+The same way as the live Sim: a serverless Python function and a Postgres database. These files are in the repository's
+root:
 
-Without the container, the steps are:
+| File | What it does |
+| --- | --- |
+| `api/index.py` | the function's entry: `app`, an ASGI callable (`backend/platewise_api/hosted/serverless.py`) |
+| `vercel.json` | sends **every** address to that function, so pages and files are behind the sign-in too. It bundles `backend/platewise_api/**` and `web/dist/**` with the function |
+| `cursor-app.json` | `{"database": "postgres"}`: the platform provides the database and its `DATABASE_URL` |
+| `requirements.txt` | the function's packages: the backend's runtime packages and the Postgres driver. Never the model runtime (a test keeps it equal to `backend/requirements.txt`) |
+| `.vercelignore` | what the upload leaves out: every `.env`, the venvs, the model weights, the eval photos, the iOS app and the tests. It does **not** leave out `web/dist` |
 
-1. Build the web app: `cd web && npm ci && npm run build` (makes `web/dist`).
-2. Install the backend's runtime packages only: `pip install -r backend/requirements.txt`. Never install
-   `requirements-depth.txt` there.
-3. Set the Secrets in the platform. These are names only; the values go in the platform's Secrets, never in a file or in
+Steps:
+
+1. Build the web app: `cd web && npm ci && npm run build`. This makes `web/dist`, which the function serves. It is not in
+   git, so build it before every publish. Without it, the pages say the app isn't built, and `/api` still works.
+2. Set the Secrets in the platform. These are names only; the values go in the platform's Secrets, never in a file or in
    git:
 
    | Name | What it is |
@@ -130,20 +183,22 @@ Without the container, the steps are:
    | `ALLOWED_ACCOUNT` | Ian's account: his address, or his `sub` |
    | `RELAY_KEY_ID` | the `sub` of the relay's Grok Build API key (its id, not the key) |
    | `APP_ORIGIN` | the app's own address, `https://...`, with no path |
-   | `PLATEWISE_WEB_DIST` | optional: where `web/dist` is, if not beside `backend/` |
+   | `DATABASE_URL` | the Postgres address the platform gives (`cursor-app.json` asks for the database). The tables are made at the first request |
 
    The platform sets `CURSOR_APP_ID` and `CURSOR_APP_IDENTITY_ISSUER` itself when it publishes the app. Without an app id
-   nobody gets in. Until the four required names are set, the app does not start, and the error names only what is
-   missing.
-4. Run one server process from `backend/`:
+   nobody gets in. Until every required name is set, every request gets `503 {"error": {"code": "not_ready"}}` and nobody
+   gets in. The log names only what is missing, never a value.
+3. Publish it as a **private** app with only Ian invited.
 
-   ```bash
-   python -m platewise_api.hosted
-   ```
+**Not verified on the platform yet:**
 
-   It listens on `HOST` (default `0.0.0.0`) and `PORT` (default `8080`), with one worker. This is the same as
-   `uvicorn --factory platewise_api.hosted.app:app --workers 1`.
-5. Publish it as a **private** app with only Ian invited.
+- that its publish uploads the working folder (so `web/dist` goes with it, as `.vercelignore` expects);
+- that `includeFiles` in `vercel.json` bundles `web/dist` with the function;
+- that a 20 s request is allowed (the host's default is far longer);
+- that its Postgres allows `LISTEN`/`NOTIFY`. Some connection poolers in transaction mode don't pass notifications on.
+  Then pickup still works through the 0.25 s and 1 s re-checks, just slower.
+
+Check all four after the first publish (see below).
 
 ### Check after deploying
 
@@ -159,6 +214,13 @@ for p in /api/depth /api/analyze/meal /relay/next /relay/result; do curl -s -o /
 
 `tests/test_hosted_identity.py` checks the same here, for every page and call, with missing, unsigned, badly signed,
 expired, wrong-app and other-account tokens.
+
+Then, signed in:
+
+- the pages load (so `web/dist` was bundled);
+- with the relay running, `/api/health` says `"depth": "ready"`;
+- a photo logged with depth shows "Depth: Server" within a few seconds;
+- with the relay stopped, a photo logs with "Visual estimate" within about a second.
 
 ## The relay on the Mac mini (later, by hand, not as a service)
 

@@ -6,8 +6,10 @@
     ALLOWED_ACCOUNT        the pages, the files of web/dist and /api/* (a write also needs this origin)
     the relay's key        POST /relay/next and POST /relay/result, and nothing else
   /api/analyze/*        Claude, called from here with the key in this app's secrets (ANTHROPIC_API_KEY)
-  /api/depth            the Mac mini's model, through the relay (relay_hub.py); never a model here
-  rate limit            per account, always on (ratelimit.py)
+  /api/depth            the Mac mini's model, through the relay; never a model here
+  shared state          with DATABASE_URL (the serverless route, api/index.py): Postgres, shared by every copy (pgstore.py);
+                        without it: one process's memory (relay_hub.py, ratelimit.py)
+  rate limit            per account, always on
 
 Local development is unchanged: `uvicorn --factory platewise_api.app:app` has no identity check, as before.
 """
@@ -15,8 +17,11 @@ Local development is unchanged: `uvicorn --factory platewise_api.app:app` has no
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hmac
+import inspect
 import json
+import re
 import logging
 import os
 from dataclasses import dataclass
@@ -37,6 +42,12 @@ log = logging.getLogger("platewise_api.hosted")
 
 RELAY_PATHS = ("/relay/next", "/relay/result")
 MAX_RESULT_BYTES = 2 * 1024 * 1024            # one depth frame is about 130 KB
+#: Request caps when hosted, under a serverless host's 4.5 MB request body limit. The web app uploads a depth photo at
+#: 768 px (about 85 KB for a real photo, 0.51 MB for the worst case, noise) and an analysis photo at 1568 px (worst case
+#: 2.1 MB). Anything over these is refused with too_large: a depth request then falls back to the visual estimate.
+HOSTED_MAX_BODY_BYTES = 4 * 1024 * 1024
+HOSTED_MAX_DEPTH_BYTES = 1536 * 1024
+RELAY_ID = re.compile(r"[0-9a-f]{1,32}")
 WEB_DIST = Path(__file__).resolve().parents[3] / "web" / "dist"
 NEEDS = ("ALLOWED_ACCOUNT", "RELAY_KEY_ID", "APP_ORIGIN", "ANTHROPIC_API_KEY")
 SECURITY_HEADERS = {
@@ -56,6 +67,7 @@ class HostedConfig:
     relay_key_id: str         # the sub of the relay's Grok Build API key (its id, not the key)
     origin: str               # https://<the app>, no path
     web_dist: Path = WEB_DIST
+    database_url: str = ""    # Postgres: relay state and rate counters shared by every copy (the serverless route)
 
 
 class NotSet(Exception):
@@ -125,6 +137,12 @@ class IdentityCheck:
 def create_hosted_app(settings: Settings, auth: Any, cfg: HostedConfig, client: Any = _FROM_SETTINGS,
                       hub: RelayHub | None = None, limiter: Limiter | None = None, contract: Contract | None = None) -> FastAPI:
     """auth: anything with identify(values) -> Identity | None (PlatformAuth in production, tests hand in their own keys)."""
+    settings = dataclasses.replace(settings, max_body_bytes=min(settings.max_body_bytes, HOSTED_MAX_BODY_BYTES),
+                                   max_depth_body_bytes=HOSTED_MAX_DEPTH_BYTES)
+    if cfg.database_url:          # separate copies: everything they share is in Postgres
+        from .pgstore import PgHub, PgLimiter, PgStore
+        store = PgStore(cfg.database_url)
+        hub, limiter = hub or PgHub(store), limiter or PgLimiter(store)
     hub = hub or RelayHub()
     app = create_app(settings, client=client, contract=contract, depth=RelayDepth(hub), limiter=limiter or Limiter())
     app.state.hub = hub
@@ -135,7 +153,12 @@ def create_hosted_app(settings: Settings, auth: Any, cfg: HostedConfig, client: 
     @app.post("/relay/next")
     async def relay_next(request: Request):
         """The long poll. Ended as soon as the relay hangs up, so a dead relay's poll can't take a job."""
-        poll = asyncio.ensure_future(hub.next())
+        try:
+            given = json.loads(await request.body() or b"{}").get("relay")
+        except (ValueError, AttributeError):
+            given = None
+        relay = given if isinstance(given, str) and RELAY_ID.fullmatch(given) else "relay"
+        poll = asyncio.ensure_future(hub.next(relay=relay))
         try:
             while not poll.done():
                 await asyncio.wait({poll}, timeout=0.5)
@@ -158,7 +181,8 @@ def create_hosted_app(settings: Settings, auth: Any, cfg: HostedConfig, client: 
             return error("invalid_request")
         if not isinstance(d, dict) or type(d.get("status")) is not int:
             return error("invalid_request")
-        return {"ok": hub.deliver(d.get("id"), d["status"], d.get("body"))}
+        ok = hub.deliver(d.get("id"), d["status"], d.get("body"))
+        return {"ok": await ok if inspect.isawaitable(ok) else ok}
 
     # ---- the web app (web/dist, built by `npm run build`) ------------------------------------------------------
     dist = cfg.web_dist.resolve()
@@ -194,7 +218,10 @@ def load(env: dict[str, str] | None = None) -> tuple[Settings, PlatformAuth, Hos
     settings = load_settings({k: v for k, v in env.items() if k != "PLATEWISE_DEPTH"})  # (no model here, whatever is set)
     auth = PlatformAuth(env.get("CURSOR_APP_ID") or "", env.get("CURSOR_APP_IDENTITY_ISSUER") or "")   # (both set by the platform)
     dist = Path(env["PLATEWISE_WEB_DIST"]) if env.get("PLATEWISE_WEB_DIST") else WEB_DIST
-    return settings, auth, HostedConfig(values["ALLOWED_ACCOUNT"], values["RELAY_KEY_ID"], origin, dist)
+    database = (env.get("DATABASE_URL") or "").strip()
+    if database and not database.startswith(("postgres://", "postgresql://")):
+        raise NotSet("DATABASE_URL must be a postgresql:// address.")
+    return settings, auth, HostedConfig(values["ALLOWED_ACCOUNT"], values["RELAY_KEY_ID"], origin, dist, database)
 
 
 def app() -> FastAPI:

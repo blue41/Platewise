@@ -1,0 +1,30 @@
+# What the publish upload leaves out. Secrets never go: every .env (only .env.example stays in git, names only).
+# web/dist is NOT left out: the function serves it, behind the sign-in (run `npm run build` in web/ first).
+.env
+.env.*
+**/.env
+**/.env.*
+.git
+**/__pycache__
+**/*.pyc
+# The depth model and its runtime stay on the Mac mini.
+backend/.venv/
+backend/.venv-depth/
+backend/.vendor/
+backend/.models/
+backend/.cache/
+backend/requirements-depth.txt
+# Not part of the hosted app.
+backend/tests/
+backend/devtools/
+web/node_modules/
+web/src/
+web/test/
+eval/
+Platewise/
+PlateCore/
+PlatewiseTests/
+Platewise.xcodeproj/
+Config/
+Screenshots/
+build/

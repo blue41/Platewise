@@ -6,3 +6,5 @@ python-dotenv==1.2.4
 # Image decoding and depth calibration (no model runtime here: see requirements-depth.txt)
 numpy==2.2.6
 pillow==13.0.0
+# The hosted app on the serverless route: relay state and rate counters in Postgres (hosted/pgstore.py)
+psycopg[binary]==3.3.11

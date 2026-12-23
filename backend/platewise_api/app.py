@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import inspect
 import json
 import logging
 from typing import Any
@@ -60,7 +61,10 @@ class RateLimit:
             kind = ratelimit.group(scope["method"], scope["path"])
             # The hosted app's identity check puts the signed-in account here; locally, the client's address.
             caller = scope.get("state", {}).get("caller") or (scope.get("client") or ("?",))[0]
-            if kind is not None and not self.limiter.allow(caller, kind):
+            allowed = True if kind is None else self.limiter.allow(caller, kind)
+            if inspect.isawaitable(allowed):        # (the Postgres limiter of the serverless app)
+                allowed = await allowed
+            if not allowed:
                 log.warning("rate limited kind=%s", kind)
                 return await error("rate_limited", 429)(scope, receive, send)
         await self.app(scope, receive, send)
@@ -103,14 +107,16 @@ def create_app(settings: Settings | None = None, client: Any = _FROM_SETTINGS, c
 
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "configured": the_client is not None, "depth": depth.state}
+        current = getattr(depth, "current_state", None)       # (the hosted app asks the relay's shared state)
+        return {"ok": True, "configured": the_client is not None, "depth": await current() if current else depth.state}
 
-    async def read_json(request: Request) -> dict | JSONResponse:
+    async def read_json(request: Request, limit: int | None = None) -> dict | JSONResponse:
+        limit = limit or settings.max_body_bytes
         declared = request.headers.get("content-length")
-        if declared and declared.isdigit() and int(declared) > settings.max_body_bytes:
+        if declared and declared.isdigit() and int(declared) > limit:
             return error("too_large")
         raw = await request.body()
-        if len(raw) > settings.max_body_bytes:
+        if len(raw) > limit:
             return error("too_large")
         try:
             body = json.loads(raw)
@@ -132,7 +138,7 @@ def create_app(settings: Settings | None = None, client: Any = _FROM_SETTINGS, c
 
     @app.post("/api/depth")
     async def depth_map(request: Request):
-        body = await read_json(request)
+        body = await read_json(request, settings.max_depth_body_bytes or settings.max_body_bytes)
         if isinstance(body, JSONResponse):
             return body
         if set(body) - {"image", "focal_35mm", "reference"}:

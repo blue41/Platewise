@@ -55,14 +55,17 @@ class Limiter:
         with self._lock:
             if len(self._buckets) > self._max:
                 self._buckets.clear()       # a flood of callers must not grow memory without bound
-            buckets = self._buckets.setdefault((caller, kind), [[float(r.burst), now] for r in rules])
-            levels = []
-            for rule, (level, at) in zip(rules, buckets):
-                levels.append(min(float(rule.burst), level + (now - at) * rule.per_minute / 60))
-            if any(level < 1 for level in levels):
-                for b, level in zip(buckets, levels):
-                    b[0], b[1] = level, now
-                return False
-            for b, level in zip(buckets, levels):
-                b[0], b[1] = level - 1, now
-            return True
+            buckets = self._buckets.get((caller, kind)) or [[float(r.burst), now] for r in rules]
+            allowed, self._buckets[(caller, kind)] = take(rules, buckets, now)
+            return allowed
+
+
+def take(rules: tuple[Rule, ...], buckets: list[list[float]], now: float) -> tuple[bool, list[list[float]]]:
+    """The bucket math, on its own so the Postgres limiter (pgstore.py) counts exactly the same way.
+    buckets: [level, at] per rule. Returns (allowed, the buckets after)."""
+    if len(buckets) != len(rules):
+        buckets = [[float(r.burst), now] for r in rules]
+    levels = [min(float(r.burst), level + max(0.0, now - at) * r.per_minute / 60) for r, (level, at) in zip(rules, buckets)]
+    if any(level < 1 for level in levels):
+        return False, [[level, now] for level in levels]
+    return True, [[level - 1, now] for level in levels]

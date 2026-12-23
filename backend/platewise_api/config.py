@@ -30,6 +30,8 @@ class Settings:
     #: The API rate limit (hosted/ratelimit.py). Off for local development unless PLATEWISE_RATE_LIMIT=1; the hosted
     #: app always has it on.
     rate_limit: bool = False
+    #: A smaller cap for POST /api/depth only (None: max_body_bytes). The hosted app sets it: see hosted/app.py.
+    max_depth_body_bytes: int | None = None
 
     @property
     def configured(self) -> bool:

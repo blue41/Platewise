@@ -8,6 +8,8 @@ _real_connect = socket.socket.connect
 
 
 def _guarded_connect(self, address):
+    if self.family == socket.AF_UNIX:
+        return _real_connect(self, address)       # a unix socket on this Mac (the throwaway Postgres): no network
     host = address[0] if isinstance(address, tuple) else address
     if host not in ("127.0.0.1", "::1", "localhost"):
         raise RuntimeError(f"Tests must not open network connections (tried {host!r})")

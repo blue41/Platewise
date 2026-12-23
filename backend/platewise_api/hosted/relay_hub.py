@@ -13,7 +13,8 @@ seen but has no poll open right now, a job waits only PICKUP_GRACE_S for one (a 
 a poll whose relay hung up is ended within a second (relay_next in app.py). Either way the web app then sizes the portion
 from the photo alone, and Claude's analysis (made here) carries on as usual.
 
-Everything is in this process's memory, so the hosted app runs as ONE long-lived server process (see HOSTING.md).
+RelayHub keeps everything in this process's memory: for one long-lived server process (the container route, and the
+tests). The serverless route, where separate copies answer, uses pgstore.PgHub, with the same interface (see HOSTING.md).
 """
 
 from __future__ import annotations
@@ -71,6 +72,10 @@ class RelayHub:
     def connected(self) -> bool:
         return self.polls_open > 0 or self._clock() - self.last_seen < self.seen_for_s
 
+    async def is_connected(self) -> bool:
+        """The interface the Postgres hub (pgstore.PgHub) shares: there, it is a query."""
+        return self.connected
+
     async def run(self, job: dict) -> dict:
         """One job, end to end. The relay's answer {status, body}, or DepthFailed."""
         if not self.connected:
@@ -95,7 +100,7 @@ class RelayHub:
             self._waiting.pop(jid, None)
             self._picked.pop(jid, None)
 
-    async def next(self, wait_s: float | None = None) -> dict | None:
+    async def next(self, wait_s: float | None = None, relay: str = "relay") -> dict | None:
         """The relay's long poll: the next job that is still wanted, or None after wait_s."""
         self.polls_open += 1
         self.last_seen = self._clock()
@@ -134,12 +139,15 @@ def _valid_frame(body: Any) -> bool:
 class RelayDepth:
     """Stands in for DepthService in the hosted app: same .state and .estimate(), answered by the Mac through the hub."""
 
-    def __init__(self, hub: RelayHub):
+    def __init__(self, hub):         # a RelayHub (one process) or a pgstore.PgHub (copies sharing Postgres)
         self.hub = hub
 
     @property
     def state(self) -> str:
         return "ready" if self.hub.connected else "unavailable"
+
+    async def current_state(self) -> str:
+        return "ready" if await self.hub.is_connected() else "unavailable"
 
     async def estimate(self, image: bytes, focal_35mm: float | None, reference: Reference | None) -> dict:
         started = time.monotonic()

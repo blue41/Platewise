@@ -1,0 +1,9 @@
+# For the hosted app's serverless host, which looks here (as with the Sim). The same packages as backend/requirements.txt
+# (a test keeps them so). Never the depth model's runtime (backend/requirements-depth.txt): it runs on the Mac mini.
+anthropic==2.22.0
+fastapi==0.168.3
+uvicorn==0.58.0
+python-dotenv==1.2.4
+numpy==2.2.6
+pillow==13.0.0
+psycopg[binary]==3.3.11
