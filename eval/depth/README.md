@@ -32,13 +32,40 @@ photo, how many runs went over 5 s, and how many cache hits it saw (expected 0).
 LiDAR, and at least 75% of items within ±25%, on at least 15 real plates, bowls
 and drinks.
 
-```bash
-# Geometry only. No Claude, no key needed.
-backend/.venv/bin/python eval/depth/run_eval.py eval/depth/pairs/manifest.json
+### Once the photos arrive
 
-# End to end, through Claude. The server needs its key. This is the primary comparison.
-backend/.venv/bin/python eval/depth/run_eval.py eval/depth/pairs/manifest.json --with-claude --out /tmp/eval.json
-```
+There are no paired photos yet. `eval/depth/pairs/` doesn't exist until you
+create it; git ignores it, so photos never get committed.
+
+1. Put the photos and LiDAR files in `eval/depth/pairs/`, and copy the example manifest there:
+
+   ```bash
+   mkdir -p eval/depth/pairs && cp eval/depth/manifest.example.json eval/depth/pairs/manifest.json
+   ```
+
+2. Fill in `eval/depth/pairs/manifest.json` (fields below), then check it. This
+   needs no server and no Claude. It lists every missing file or wrong field at
+   once, and warns about items that will be left out of a comparison.
+
+   ```bash
+   backend/.venv/bin/python eval/depth/run_eval.py --check
+   ```
+
+3. Start the Platewise server with depth on (`backend/README.md`, "Server-side
+   depth"), then run the eval:
+
+   ```bash
+   # Geometry only. No Claude, no key needed.
+   backend/.venv/bin/python eval/depth/run_eval.py
+
+   # End to end, through Claude. The server needs its key. This is the primary comparison.
+   backend/.venv/bin/python eval/depth/run_eval.py --with-claude --out /tmp/eval.json
+   ```
+
+The manifest path defaults to `eval/depth/pairs/manifest.json`; pass another
+path as the first argument to use a different one. Without a `pairs/` folder,
+a manifest, or a reachable server, the harness stops with a message that says
+what to do instead of a traceback.
 
 What it reports:
 
@@ -74,11 +101,18 @@ Then put the files in `eval/depth/pairs/` (git ignores it) and fill in
 
 | Field | What to put |
 | --- | --- |
-| `photo` | The standard photo |
+| `id` | A unique name, e.g. `01-pasta-plate` |
+| `kind` | `plate`, `bowl` or `drink` |
+| `photo` | The standard photo, JPEG or PNG (not HEIC) |
 | `lidar_geometry` | A small JSON file, `{"raisedVolumeMl": 450, "maxHeightCm": 4.5}`, from step 1 |
 | `lidar_estimate` | `{"grams": …}` for meals, `{"volume_ml": …}` for drinks, from step 1 |
 | `truth` | `{"weight_g": …}` or `{"volume_ml": …}`, from step 4 |
-| `reference` | From step 5: `{"kind": "card" \| "coin" \| "plate" \| "custom", "at": {"x": …, "y": …}}`; plus `coin`, `diameter_cm` or `size_cm` where they apply |
+| `reference` | From step 5: `{"kind": "card" \| "coin" \| "plate" \| "custom", "at": {"x": …, "y": …}}`; plus `coin` (`loonie`, `toonie`, `quarter`, `euro1` or `pound1`), `diameter_cm` or `size_cm` where they apply |
+| `focal_35mm` | Optional. Only if the photo lost its EXIF: the 35 mm-equivalent focal length (iPhone 1× main camera: 24 or 26) |
+
+`id`, `kind` and `photo` are required. Items without `lidar_estimate` are left
+out of the primary comparison, items without `lidar_geometry` out of the
+geometry one, and kitchen-scale comparisons only use items with `truth`.
 
 Once Phase 3's LiDAR handoff is on, steps 1–3 can become a single capture: the
 handoff returns the LiDAR photo and its measurements to the web app together.

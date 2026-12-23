@@ -331,4 +331,10 @@ body.sheet-open .tabbar, body.sheet-open .bottom-dock { visibility: hidden; }
   .drink-sheet .chip-wrap, .drink-sheet .chip-row { gap: 6px; }
   .drink-sheet .sheet-footer { padding-top: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
   .drink-sheet .sheet-footer .primary { min-height: 46px; }
+  /* "Estimated without depth" sits beside the badge instead of under it, and Advanced
+     takes less padding, so Advanced also shows above Log in both the depth and the
+     fallback result. */
+  .drink-sheet .drink-head .tags { display: inline-flex; vertical-align: middle; margin: 6px 0 0; }
+  .drink-sheet .drink-head .depth-note { display: inline-block; vertical-align: middle; margin: 6px 0 0 8px; }
+  .drink-sheet .link-button { padding: 4px 0; }
 }
